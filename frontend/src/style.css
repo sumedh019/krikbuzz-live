@@ -6,3 +6,10 @@ body {
     radial-gradient(ellipse, #fffdf3 30%, #e5eddf);
   font-family: Arial, sans-serif;
 }
+
+button:enabled { cursor: pointer; }
+
+:focus-visible {
+  outline: 3px solid #097359;
+  outline-offset: 3px;
+}

@@ -12,6 +12,10 @@ The day allocations are targets. Advance after the acceptance checks for the cur
 | 6. Chat and AI | Day 6 | The sixth message in a rolling ten-second window is rate-limited. Abusive text returns 422 and is never broadcast. Accepted messages reach subscribers. Commentary uses only ball data. Q&A answers from stored facts and refuses unsupported questions. Simulated Gemini failures do not delay deliveries or broadcasts. |
 | 7. Release checks | Day 7 | Run backend, frontend and integration suites from a clean checkout. Record k6 concurrency, latency and replay results. Exercise slow clients, restart, keyboard navigation, mobile layouts and failure states. Review secret handling and setup docs before handoff. |
 
+## Phase 2 progress
+
+Implemented fan registration, login, BCrypt, JWT verification, database-backed roles, optional administrator bootstrap and the in-memory React session. PostgreSQL Testcontainers exercises migrations, registration races and persistence. MockMvc covers the public and protected routes, including test-only match actions. Phase 3 will supply the real match handlers.
+
 ## Later enhancements
 
 Validate Redis Pub/Sub with multiple application instances and message loss. Add grounded innings summaries, offline PWA support, opt-in wicket notifications and voice Q&A after the core assignment.

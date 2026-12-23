@@ -1,0 +1,56 @@
+package com.krikbuzz.live.common;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.krikbuzz.live.auth.EmailConflictException;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.io.IOException;
+
+@RestControllerAdvice
+public class ApiErrors {
+    record ErrorBody(String error) {}
+
+    private final ObjectMapper mapper;
+
+    public ApiErrors(ObjectMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    ResponseEntity<ErrorBody> invalidRequest() {
+        return ResponseEntity.badRequest().body(new ErrorBody("Invalid request"));
+    }
+
+    @ExceptionHandler(EmailConflictException.class)
+    ResponseEntity<ErrorBody> duplicate() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorBody("Email already registered"));
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    ResponseEntity<ErrorBody> invalidCredentials() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorBody("Invalid email or password"));
+    }
+
+    public void unauthorized(HttpServletResponse response) throws IOException {
+        response.setHeader("WWW-Authenticate", "Bearer");
+        write(response, HttpStatus.UNAUTHORIZED, "Authentication required");
+    }
+
+    public void forbidden(HttpServletResponse response) throws IOException {
+        write(response, HttpStatus.FORBIDDEN, "Access denied");
+    }
+
+    private void write(HttpServletResponse response, HttpStatus status, String message) throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        mapper.writeValue(response.getOutputStream(), new ErrorBody(message));
+    }
+}

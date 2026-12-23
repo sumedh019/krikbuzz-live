@@ -1,5 +1,10 @@
 package com.krikbuzz.live.common;
 
+import com.krikbuzz.live.config.SecurityConfig;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -11,6 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(HealthController.class)
+@Import(SecurityConfig.class)
+@MockitoBean(types = {JwtDecoder.class, JwtAuthenticationConverter.class})
 class HealthControllerTest {
     @Test
     void returnsExactPublicHealthContract(@Autowired MockMvc mvc) throws Exception {
