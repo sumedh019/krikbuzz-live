@@ -1,3 +1,4 @@
+import { Account } from './auth/Account'
 import { useEffect, useState } from 'react'
 import { checkHealth } from './health'
 import ball from './ball.svg'
@@ -27,14 +28,14 @@ export function App() {
   }, [attempt])
 
   return (
-    <main className="grid min-h-dvh place-items-center overflow-hidden px-4 text-center text-[#10382f]">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-7 px-4 py-8 lg:flex-row lg:gap-24 text-center text-[#10382f]">
       <div>
-        <img src={ball} alt="" className="mx-auto mb-7 w-28 sm:w-36" />
+        <img src={ball} alt="" className="mx-auto mb-3 w-16 lg:mb-7 lg:w-36" />
         <p className="font-mono text-xs font-bold tracking-[.24em] uppercase">Cricket match centre</p>
-        <h1 className="mt-3 text-[clamp(2rem,11vw,6.5rem)] leading-none font-black tracking-[-.075em]">
+        <h1 className="mt-3 text-[clamp(2rem,8vw,5rem)] leading-none font-black tracking-[-.075em]">
           Krikbuzz <em className="font-serif font-normal text-[#c73d24]">Live</em>
         </h1>
-        <div className="mx-auto mt-9 flex w-fit items-center gap-2 rounded-full border border-black/10 bg-white/80 py-1 pr-1 pl-5 shadow-sm">
+        <div className="mx-auto mt-4 lg:mt-9 flex w-fit items-center gap-2 rounded-full border border-black/10 bg-white/80 py-1 pr-1 pl-5 shadow-sm">
           <span aria-hidden="true" className={`size-2.5 rounded-full ${states[status].dot}`} />
           <span role="status" className="text-sm font-medium">{states[status].label}</span>
           <button
@@ -53,6 +54,7 @@ export function App() {
           </button>
         </div>
       </div>
+      <Account />
     </main>
   )
 }

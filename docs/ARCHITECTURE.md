@@ -1,12 +1,25 @@
 # Architecture
 
-## Running in Phase 1
+## Running in Phase 2
 
 The browser requests the React app from Vite on port 5173. Vite proxies relative /api requests to Spring Boot on port 8080. This keeps development requests same-origin. A future production host should route /api and WebSocket upgrades on /ws to the application.
 
 The public health controller returns a fixed liveness response. The UI checks it on mount, every 15 seconds and on manual retry, with a five-second timeout. A successful check confirms HTTP reachability only. After startup a database outage would require a separate readiness check.
 
 Spring Boot connects to PostgreSQL over JDBC. Flyway records migration history in public and V1 creates the krikbuzz schema. Hibernate validates mappings and uses that schema by default. Future migrations should explicitly qualify table names. Compose persists PostgreSQL in a named volume and binds both services to loopback. Redis is provisioned for later work and has no application client yet.
+
+## Authentication and authorization
+
+V2 creates krikbuzz.users with a UUID primary key, normalized unique email, display name, BCrypt hash, constrained FAN or ADMIN role and timestamp with time zone. Hibernate validates the mapping. Registration uses a single transactional PostgreSQL insert with ON CONFLICT (email) DO NOTHING. The unique index serializes competing registrations. Only the successful insert receives a token. A duplicate returns 409 without exposing SQL details.
+
+1. JSON request DTOs trim names and normalize email with locale-independent lowercase. Validation runs before hashing. Passwords retain whitespace and must fit BCrypt's 72-byte UTF-8 limit. The server fixes the public role to FAN.
+2. Signup hashes with BCrypt cost 12. Login checks the stored hash or performs a dummy check for an unknown email. Both credential failures return the same 401. Responses contain an explicit safe profile and a signed token. Sensitive DTO string representations are redacted.
+3. Spring Security and Nimbus sign HS256 tokens with a dedicated environment key. Generate at least 32 random bytes and encode them as Base64. Startup rejects missing, malformed, short or obviously repetitive keys. Use the same key and synchronized clocks across instances. Rotation invalidates existing tokens.
+4. The resource server verifies the signature and checks issuer, audience, UUID subject, issue time, expiry and configured lifetime before loading the current role from PostgreSQL. A deleted user loses access immediately. Each authenticated request incurs an indexed database lookup. The server ignores client-supplied roles.
+5. The filter chain permits public GET health, matches, balls, leaderboard and /ws as well as POST signup and login. Predictions, chat and ask require a verified identity. Simulation requires ADMIN. Other routes are denied by default. Missing or invalid authentication returns 401. Authenticated denials return 403. Future handlers exist only in tests.
+6. Administrator provisioning runs at startup only when configured. It reuses signup validation and the unique insert. Existing administrators are preserved and a collision with a fan stops startup. Remove bootstrap credentials once the administrator exists.
+
+The application authenticates only through explicitly supplied Bearer headers. Sessions, request caching and form-based login are unused. CSRF protection is disabled for this header-only API. Revisit it before introducing cookie authentication. Require TLS and avoid logging authorization headers and bodies. The browser keeps the token in React state only. A refresh or logout clears that state. There are no refresh tokens or per-token revocation records. Before public exposure, plan login throttling and key rotation procedures.
 
 ## Planned module boundaries
 
