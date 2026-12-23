@@ -14,7 +14,11 @@ The day allocations are targets. Advance after the acceptance checks for the cur
 
 ## Phase 2 progress
 
-Implemented fan registration, login, BCrypt, JWT verification, database-backed roles, optional administrator bootstrap and the in-memory React session. PostgreSQL Testcontainers exercises migrations, registration races and persistence. MockMvc covers the public and protected routes, including test-only match actions. Phase 3 will supply the real match handlers.
+Implemented fan registration, login, BCrypt, JWT verification, database-backed roles, optional administrator bootstrap and the in-memory React session. PostgreSQL Testcontainers exercises migrations, registration races and persistence. MockMvc covers the public and protected routes, including test-only handlers for future actions.
+
+## Phase 3 progress
+
+Implemented the fictional India versus Australia T20, transactional scoring, continuous scheduling, administrator simulation, persistent cycle and innings history, ordered REST replay, post-commit application events and the temporary polling scoreboard. Tests cover score reconciliation, innings boundaries, rollback, contention, restart, replay and API permissions. The public match ID remains demo. Phase 4 will replace polling with native WebSocket subscriptions and verify live delivery latency and reconnect behavior.
 
 ## Later enhancements
 

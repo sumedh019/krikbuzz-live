@@ -1,0 +1,60 @@
+package com.krikbuzz.live.match;
+
+import com.krikbuzz.live.KrikbuzzLiveApplication;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+@Testcontainers
+class SimulatorRestartTest {
+    @Container
+    static final PostgreSQLContainer<?> database = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    private ConfigurableApplicationContext boot(boolean automatic) {
+        return new SpringApplicationBuilder(KrikbuzzLiveApplication.class)
+                .initializers(context -> context.getEnvironment().getPropertySources().addFirst(
+                        new org.springframework.core.env.MapPropertySource("test", Map.of(
+                                "spring.datasource.url", database.getJdbcUrl(),
+                                "spring.datasource.username", database.getUsername(),
+                                "spring.datasource.password", database.getPassword(),
+                                "auth.jwt-secret", Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32)),
+                                "ADMIN_EMAIL", "", "ADMIN_PASSWORD", "", "ADMIN_NAME", "",
+                                "server.port", 0, "simulation.enabled", automatic, "simulation.interval-ms", 250))))
+                .run();
+    }
+
+    @Test
+    void scheduledAttemptsSurviveCompleteContextRestart() {
+        try (var first = boot(true)) {
+            var db = first.getBean(JdbcTemplate.class);
+            await().atMost(Duration.ofSeconds(15)).until(() ->
+                    db.queryForObject("SELECT count(*) FROM krikbuzz.deliveries", Integer.class) >= 4);
+            var gaps = db.queryForList("""
+                    SELECT extract(epoch FROM delivered_at-lag(delivered_at) OVER (ORDER BY seq))
+                    FROM krikbuzz.deliveries ORDER BY seq LIMIT 3 OFFSET 1
+                    """, Double.class);
+            assertThat(gaps).allSatisfy(gap -> assertThat(gap).isBetween(0.249, 3.0));
+        }
+        try (var second = boot(false)) {
+            var service = second.getBean(MatchService.class);
+            var before = service.matches().getFirst();
+            assertThat(before.seq()).isGreaterThanOrEqualTo(4L);
+            var next = service.advance("demo", false);
+            assertThat(next.seq()).isEqualTo(before.seq() + 1);
+            assertThat(next.scoreboard().runs()).isEqualTo(before.scoreboard().runs() + next.runs() + next.extras());
+            assertThat(next.inningsId()).isEqualTo(before.scoreboard().inningsId());
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 2 adds fan signup, login, stateless JWT authorization and optional administrator provisioning to the Spring Boot API and React landing page. Live scores, predictions, chat and AI are planned in the [roadmap](docs/ROADMAP.md).
+Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 3 provides an always-live simulated T20, a polling scoreboard, persistent ball history and the existing account system. WebSockets, predictions, chat and AI are planned in the [roadmap](docs/ROADMAP.md).
 
 ## Prerequisites
 
@@ -35,7 +35,7 @@ cd backend
 ./mvnw spring-boot:run
 ```
 
-Flyway creates the application schema at startup. Existing Phase 1 databases upgrade automatically. The PostgreSQL image applies initial credentials only on first creation of the data volume. If credentials change later, update the database role too. Redis is local development infrastructure for a future phase.
+Flyway creates the application schema at startup. Existing Phase 1 and Phase 2 databases upgrade automatically. The PostgreSQL image applies initial credentials only on first creation of the data volume. If credentials change later, update the database role too. Redis is local development infrastructure for a future phase.
 
 **3. Check the API and start the frontend** in another terminal.
 
@@ -88,6 +88,72 @@ npm.cmd run dev
 
 For verification, run `.\mvnw.cmd clean verify` in backend and `npm.cmd test` and `npm.cmd run build` in frontend.
 
+## Simulated T20
+
+Opening the dashboard requires no login. The match ID is always `demo`. India bats first against Australia using fictional lineups. All deliveries and results are simulated. The page polls every two seconds, keeps the most recent 24 attempts and shows the current innings. Use **Sign in** in the header for account access.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| SIMULATION_ENABLED | true | Set false for manual-only operation or isolated tests. |
+| SIMULATION_INTERVAL_MS | 2500 | Minimum interval between automatic attempts in milliseconds. The scheduler checks due times every 100 ms. Keep the default for the live demo. |
+
+The first attempt is due on startup. Stopping the application preserves the score, sequence, pending free hit and next due time. Restarting resumes with a single due delivery without backfilling downtime. The next attempt after the first innings starts the chase. The next attempt after the result starts a new cycle. Retain the PostgreSQL volume to retain this history.
+
+### Match API
+
+```bash
+curl -fsS http://127.0.0.1:8080/api/matches
+curl -fsS 'http://127.0.0.1:8080/api/matches/demo/balls?since=42'
+# Supply a valid admin token from login in the shell environment.
+curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" http://127.0.0.1:8080/api/matches/demo/simulate
+```
+
+**GET /api/matches** returns a public array. Each entry carries its public ID, simulation flag, latest committed sequence (zero before play), current game number and scoreboard. Example after a two-run first ball:
+
+```json
+[{
+  "id": "demo", "simulated": true, "seq": 1, "matchCycleId": 1,
+  "scoreboard": {
+    "inningsId": "de0f3630-1c89-41c0-aa23-6166008b5b16", "innings": 1,
+    "battingTeam": "India", "bowlingTeam": "Australia",
+    "runs": 2, "wickets": 0, "legalBalls": 1, "overs": "0.1", "extras": 0,
+    "runRate": 12.0, "target": null, "requiredRunRate": null,
+    "striker": {"id":1,"name":"Aarav Sen","runs":2,"balls":1,"fours":0,"sixes":0,"dismissed":false},
+    "nonStriker": {"id":2,"name":"Kiran Dev","runs":0,"balls":0,"fours":0,"sixes":0,"dismissed":false},
+    "bowler": {"id":18,"name":"Finn Walker","legalBalls":1,"runs":2,"wickets":0},
+    "freeHit": false, "inningsComplete": false, "result": null
+  }
+}]
+```
+
+Player names in the scoreboard describe the next attempt during play. A completed innings retains the last bowler. The striker is null after a terminal dismissal. The second innings has an integer target and a numeric required run rate until completion. The result is null until game end, then a win margin or `Tie`.
+
+**POST /api/matches/{id}/simulate** requires an ADMIN Bearer token and no body. Success is HTTP 200 with one committed ball event. An absent or invalid token returns 401 and a fan receives 403. Each successful call adds an attempt independently of the automatic clock. Example:
+
+```json
+{
+  "type": "ball", "matchId": "demo", "seq": 1, "matchCycleId": 1,
+  "inningsId": "de0f3630-1c89-41c0-aa23-6166008b5b16", "innings": 1,
+  "over": 1, "ball": 1, "legalDelivery": true, "freeHit": false,
+  "batter": "Aarav Sen", "bowler": "Finn Walker", "outcome": "DOUBLE",
+  "runs": 2, "extras": 0, "wicket": false, "timestamp": "2026-12-23T08:55:24.225332Z",
+  "scoreboard": {
+    "inningsId": "de0f3630-1c89-41c0-aa23-6166008b5b16", "innings": 1,
+    "battingTeam": "India", "bowlingTeam": "Australia",
+    "runs": 2, "wickets": 0, "legalBalls": 1, "overs": "0.1", "extras": 0,
+    "runRate": 12.0, "target": null, "requiredRunRate": null,
+    "striker": {"id":1,"name":"Aarav Sen","runs":2,"balls":1,"fours":0,"sixes":0,"dismissed":false},
+    "nonStriker": {"id":2,"name":"Kiran Dev","runs":0,"balls":0,"fours":0,"sixes":0,"dismissed":false},
+    "bowler": {"id":18,"name":"Finn Walker","legalBalls":1,"runs":2,"wickets":0},
+    "freeHit": false, "inningsComplete": false, "result": null
+  }
+}
+```
+
+**GET /api/matches/{id}/balls?since=seq** is public. Its sole response field is `balls`, an ascending array of the exact events above with seq strictly greater than the cursor, including previous cycles. The default cursor is zero. An up-to-date or ahead-of-stream cursor returns `{"balls":[]}`. Invalid, negative, empty or overflowing cursors return 400. Unknown match IDs return 404 for replay and authorized simulation. A full replay can be large. Save the last applied seq and resume from it.
+
+The event's over (1–20) and ball (1–6) identify the next legal slot **before** the attempt. The feed displays over minus one followed by the ball number. Wides and no-balls reuse the slot, each with a distinct seq. Event runs are off the bat, extras are additional and the scoreboard includes both. Event freeHit describes the current delivery and scoreboard.freeHit describes the next. See [cricket rules and consistency](docs/ARCHITECTURE.md#scoring-and-state) for the outcome catalogue and limitations.
+
 ## Authentication
 
 Select **Create account** or **Sign in** on the landing page. The React session lives only in memory. Refreshing or closing the page requires signing in again. **Log out** clears the local session. An issued token remains usable until expiry unless the account is removed or the signing key changes.
@@ -119,7 +185,7 @@ Successful responses use HTTP 200 and the same shape.
 
 Signup requires a nonblank name up to 100 characters, a valid email up to 254 characters and a nonblank password of at least eight characters and at most 72 UTF-8 bytes. Email addresses are trimmed and lowercased. Public registration always creates a FAN.
 
-Send `Authorization: Bearer <token>` on protected requests over HTTPS outside local development. Match actions are reserved in security rules and exercised by test-only controllers. Their production handlers arrive in later phases.
+Send `Authorization: Bearer <token>` on protected requests over HTTPS outside local development. Only administrators can simulate deliveries manually. Other protected match actions are reserved for later phases.
 
 | HTTP | JSON error meaning |
 | --- | --- |
@@ -137,6 +203,6 @@ For example, incorrect credentials return `{"error":"Invalid email or password"}
 (cd frontend && npm ci && npm test && npm run build)
 ```
 
-The full Maven suite requires Docker for PostgreSQL Testcontainers. It generates its own test key and runs Flyway on an isolated database. The MockMvc health slice and token unit tests can run separately without Docker via `./mvnw -Dtest=HealthControllerTest,TokensTest test`. Vitest covers backend reachability, account forms, login errors and logout. The builds produce an executable JAR in backend/target and static assets in frontend/dist. To check the packaged application, stop the development backend and run `java -jar backend/target/live-0.1.0-SNAPSHOT.jar` from the root with the same exported database settings and PostgreSQL running.
+The full Maven suite requires Docker for PostgreSQL Testcontainers. It generates its own test key and runs Flyway on an isolated database. The MockMvc health slice and token unit tests can run separately without Docker via `./mvnw -Dtest=HealthControllerTest,TokensTest test`. Vitest covers connection health, authentication, score rendering, replay and reconnects. The builds produce an executable JAR in backend/target and static assets in frontend/dist. To check the packaged application, stop the development backend and run `java -jar backend/target/live-0.1.0-SNAPSHOT.jar` from the root with the same exported database settings and PostgreSQL running.
 
 See the [architecture](docs/ARCHITECTURE.md) for current and planned components and [AGENTS.md](AGENTS.md) for the full API contract and engineering guidelines.
