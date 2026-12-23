@@ -1,0 +1,17 @@
+# One-week roadmap
+
+The day allocations are targets. Advance after the acceptance checks for the current phase pass. The API contract in AGENTS.md applies throughout.
+
+| Phase | Target | Acceptance criteria |
+| --- | --- | --- |
+| 1. Foundation | Day 1 | Compose services become healthy. Flyway initializes a fresh database. The Maven build and health test pass. GET /api/health returns exactly {"status":"ok"}. A clean npm install from the lockfile, tests and production build succeed. The mobile landing page detects connection failure and recovery. |
+| 2. Identity | Day 2 | Signup and login return token and safe user data. Passwords are BCrypt hashes. Duplicate email races are handled. Invalid or expired tokens yield 401 on protected routes. Fans receive 403 on admin operations. Public health remains accessible. Verify migrations and access control with PostgreSQL Testcontainers and MockMvc. |
+| 3. Match engine | Day 3 | Seed demo, expose matches, ordered ball history and admin-only simulation. Observe deliveries at most three seconds apart through repeated resets. Test extras, legal balls, wickets, overs and run rate. Verify sequence monotonicity after restart and simultaneous writers. |
+| 4. Live scoreboard | Day 4 | Native WebSocket clients receive committed balls within one second. Forced reconnects during writes reproduce database order without gaps or duplicates. The responsive scoreboard handles initial load, empty matches, errors and reconnects. |
+| 5. Predictions | Day 5 | Enforce one submission per user per over under races. Reject submissions once the over starts. Verify every pair of buckets against 10/3/0 scoring. Repeated settlement leaves points unchanged. Connected clients see updated rankings. |
+| 6. Chat and AI | Day 6 | The sixth message in a rolling ten-second window is rate-limited. Abusive text returns 422 and is never broadcast. Accepted messages reach subscribers. Commentary uses only ball data. Q&A answers from stored facts and refuses unsupported questions. Simulated Gemini failures do not delay deliveries or broadcasts. |
+| 7. Release checks | Day 7 | Run backend, frontend and integration suites from a clean checkout. Record k6 concurrency, latency and replay results. Exercise slow clients, restart, keyboard navigation, mobile layouts and failure states. Review secret handling and setup docs before handoff. |
+
+## Later enhancements
+
+Validate Redis Pub/Sub with multiple application instances and message loss. Add grounded innings summaries, offline PWA support, opt-in wicket notifications and voice Q&A after the core assignment.
