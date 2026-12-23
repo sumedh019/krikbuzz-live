@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.log
+*.pem
+*.key
+.idea/
+.vscode/
+*.iml
+.DS_Store
+target/
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
