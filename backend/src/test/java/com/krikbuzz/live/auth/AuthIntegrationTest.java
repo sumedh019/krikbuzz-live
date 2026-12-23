@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @Testcontainers
-@SpringBootTest(properties = {"ADMIN_EMAIL=", "ADMIN_NAME=", "ADMIN_PASSWORD=", "auth.token-lifetime=PT1H"})
+@SpringBootTest(properties = {"simulation.enabled=false", "ADMIN_EMAIL=", "ADMIN_NAME=", "ADMIN_PASSWORD=", "auth.token-lifetime=PT1H"})
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Import(AuthIntegrationTest.Routes.class)
 class AuthIntegrationTest {
@@ -63,10 +63,10 @@ class AuthIntegrationTest {
 
     @RestController
     static class Routes {
-        @GetMapping({"/api/matches", "/api/matches/{id}/balls", "/api/matches/{id}/leaderboard", "/ws"})
+        @GetMapping({"/api/matches/{id}/leaderboard", "/ws"})
         String publicView() { return "view"; }
 
-        @PostMapping({"/api/matches/{id}/simulate", "/api/matches/{id}/predictions",
+        @PostMapping({"/api/matches/{id}/predictions",
                 "/api/matches/{id}/chat", "/api/matches/{id}/ask", "/other"})
         String write() { return "allowed"; }
     }

@@ -16,3 +16,7 @@ spring:
 auth:
   jwt-secret: ${JWT_SECRET:}
   token-lifetime: ${JWT_LIFETIME:PT1H}
+
+simulation:
+  enabled: ${SIMULATION_ENABLED:true}
+  interval-ms: ${SIMULATION_INTERVAL_MS:2500}

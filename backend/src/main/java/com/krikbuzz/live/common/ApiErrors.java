@@ -2,6 +2,8 @@ package com.krikbuzz.live.common;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krikbuzz.live.auth.EmailConflictException;
+import com.krikbuzz.live.match.MatchNotFoundException;
+import com.krikbuzz.live.match.InvalidCursorException;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -24,9 +26,15 @@ public class ApiErrors {
         this.mapper = mapper;
     }
 
-    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
+            InvalidCursorException.class})
     ResponseEntity<ErrorBody> invalidRequest() {
         return ResponseEntity.badRequest().body(new ErrorBody("Invalid request"));
+    }
+
+    @ExceptionHandler(MatchNotFoundException.class)
+    ResponseEntity<ErrorBody> unknownMatch() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorBody("Unknown match"));
     }
 
     @ExceptionHandler(EmailConflictException.class)
