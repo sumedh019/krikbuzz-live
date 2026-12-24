@@ -1,0 +1,105 @@
+// Node 24, no dependencies. Run on the same host as the application and PostgreSQL.
+import assert from 'node:assert/strict'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const origin = new URL(process.argv[2] ?? 'http://127.0.0.1:8080')
+const endpoint = new URL('/ws', origin)
+endpoint.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:'
+const count = 50
+const deliveries = 20
+const sessions = new Set()
+const errors = []
+const limit = Date.now() + 180000
+
+async function latest() {
+  const response = await fetch(new URL('/api/matches', origin), { signal: AbortSignal.timeout(5000) })
+  assert.equal(response.status, 200)
+  return (await response.json()).find(m => m.id === 'demo').seq
+}
+
+async function until(predicate, phase) {
+  while (!(await predicate())) {
+    assert.equal(errors.length, 0, errors[0])
+    assert.ok(Date.now() < limit, 'Timeout in ' + phase)
+    await sleep(100)
+  }
+  assert.equal(errors.length, 0, errors[0])
+}
+
+function connect(id, since) {
+  const ws = new WebSocket(endpoint + '?matchId=demo&since=' + since)
+  const client = { id, ws, cursor: since, received: new Map(), stopping: false }
+  sessions.add(client)
+  ws.onmessage = event => {
+    const now = Date.now()
+    try {
+      const ball = JSON.parse(event.data)
+      assert.equal(ball.type, 'ball')
+      assert.equal(ball.matchId, 'demo')
+      assert.ok(Number.isSafeInteger(ball.seq))
+      assert.equal(ball.seq, client.cursor + 1, 'client ' + id + ' expected ' + (client.cursor + 1) + ', received ' + ball.seq)
+      const latency = now - Date.parse(ball.timestamp)
+      assert.ok(Number.isFinite(latency) && latency >= 0, 'Invalid timestamp or unsynchronized clocks')
+      client.received.set(ball.seq, latency)
+      client.cursor = ball.seq
+    } catch (error) {
+      errors.push(error.message)
+    }
+  }
+  ws.onerror = () => errors.push('WebSocket error for client ' + id)
+  ws.onclose = event => {
+    if (!client.stopping) errors.push('Unexpected disconnect for client ' + id + ' code ' + event.code)
+    sessions.delete(client)
+  }
+  return client
+}
+
+function disconnect(client) {
+  client.stopping = true
+  client.ws.close()
+}
+
+try {
+  const initial = await latest()
+  const clients = Array.from({ length: count }, (_, i) => connect(i, initial))
+  await until(() => clients.every(c => c.ws.readyState === WebSocket.OPEN), 'connections')
+  // No connection-establishment replay enters the live latency measurement.
+  const start = await latest()
+  const end = start + deliveries
+  console.log('Measuring', count, 'clients, sequences', start + 1, 'through', end)
+  await until(() => clients.every(c => c.cursor >= end), 'live delivery')
+  const times = []
+  for (const c of clients) {
+    for (let seq = start + 1; seq <= end; seq++) {
+      assert.ok(c.received.has(seq), 'Missing delivery ' + seq)
+      times.push(c.received.get(seq))
+    }
+    assert.equal(c.ws.readyState, WebSocket.OPEN)
+  }
+  times.sort((a, b) => a - b)
+  const percentile = p => times[Math.ceil(p * times.length) - 1]
+  const late = times.filter(t => t > 1000).length
+  console.log(JSON.stringify({ clients: count, deliveries, samples: times.length, p50Ms: percentile(.5),
+    p95Ms: percentile(.95), p99Ms: percentile(.99), maxMs: times.at(-1), overOneSecond: late }))
+
+  clients.forEach(disconnect)
+  await until(() => sessions.size === 0, 'disconnect')
+  const before = await latest()
+  await until(async () => (await latest()) >= before + 3, 'missed balls')
+  const high = await latest()
+  const resumed = clients.map(c => connect(c.id, c.cursor))
+  await until(() => resumed.every(c => c.ws.readyState === WebSocket.OPEN), 'reconnect')
+  const liveAgain = (await latest()) + 1
+  await until(() => resumed.every(c => c.cursor >= liveAgain), 'replay and live handoff')
+  let replayed = 0
+  for (const c of resumed) {
+    for (let seq = clients[c.id].cursor + 1; seq <= high; seq++) {
+      assert.ok(c.received.has(seq), 'Missed replay sequence ' + seq)
+      replayed++
+    }
+  }
+  console.log(JSON.stringify({ reconnected: count, replayed, liveAgain, missing: 0, duplicates: 0 }))
+  assert.equal(late, 0, 'Live delivery exceeded one second')
+} finally {
+  for (const c of sessions) disconnect(c)
+}
