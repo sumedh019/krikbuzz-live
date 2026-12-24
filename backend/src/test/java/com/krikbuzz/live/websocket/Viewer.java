@@ -64,6 +64,8 @@ public final class Viewer implements WebSocket.Listener, AutoCloseable {
 
     @Override
     public void close() {
-        if (!socket.isOutputClosed()) socket.sendClose(1000, "").join();
+        // The JDK acknowledges a peer close after onClose returns. During that callback
+        // isOutputClosed() can still be false even though a second close would race the reply.
+        if (!closed.isDone() && !socket.isOutputClosed()) socket.sendClose(1000, "").join();
     }
 }
