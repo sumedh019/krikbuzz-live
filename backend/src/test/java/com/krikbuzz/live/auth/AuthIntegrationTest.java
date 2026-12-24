@@ -63,7 +63,7 @@ class AuthIntegrationTest {
 
     @RestController
     static class Routes {
-        @GetMapping({"/api/matches/{id}/leaderboard", "/ws"})
+        @GetMapping("/api/matches/{id}/leaderboard")
         String publicView() { return "view"; }
 
         @PostMapping({"/api/matches/{id}/predictions",
@@ -171,7 +171,7 @@ class AuthIntegrationTest {
     void publicReadsAndDefaultDeny() throws Exception {
         mvc.perform(get("/api/health")).andExpect(status().isOk()).andExpect(content().string("{\"status\":\"ok\"}"));
         for (String path : new String[]{"/api/matches", "/api/matches/demo/balls?since=2",
-                "/api/matches/demo/leaderboard", "/ws?matchId=demo&since=3"}) {
+                "/api/matches/demo/leaderboard"}) {
             mvc.perform(get(path)).andExpect(status().isOk());
         }
         mvc.perform(post("/other").with(user("admin").roles("ADMIN"))).andExpect(status().isForbidden());

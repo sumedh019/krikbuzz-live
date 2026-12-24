@@ -18,15 +18,21 @@ export type Ball = Omit<Match, 'id'> & {
   legalDelivery: boolean; timestamp: string; type: 'ball'
 }
 
-type State = { match: Match | null; balls: Ball[]; error: boolean; loading: boolean }
-const initial: State = { match: null, balls: [], error: false, loading: true }
+type Connection = 'Connecting' | 'Live' | 'Reconnecting' | 'Offline'
+type State = { match: Match | null; balls: Ball[]; connection: Connection; loading: boolean }
+const initial: State = { match: null, balls: [], connection: 'Connecting', loading: true }
 const historySize = 24
 
 export function append(history: Ball[], incoming: Ball[], since: number) {
   const updated = [...history]
   for (const ball of incoming) {
+    if (ball.type !== 'ball' || ball.matchId !== 'demo' || !Number.isSafeInteger(ball.seq)) {
+      throw new Error('Invalid match event')
+    }
     if (ball.seq <= since) continue
-    if (ball.type !== 'ball' || ball.matchId !== 'demo' || ball.seq !== since + 1 || !ball.scoreboard) {
+    const score = ball.scoreboard
+    if (ball.seq !== since + 1 || !score?.bowler || !score.nonStriker || !Number.isFinite(score.runRate)
+      || (score.requiredRunRate !== null && !Number.isFinite(score.requiredRunRate))) {
       throw new Error('Incomplete replay')
     }
     updated.push(ball)
@@ -41,45 +47,135 @@ async function get<T>(path: string, signal: AbortSignal): Promise<T> {
   return response.json()
 }
 
+function socketUrl(cursor: number) {
+  const url = new URL('/ws', window.location.origin)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.searchParams.set('matchId', 'demo')
+  url.searchParams.set('since', String(cursor))
+  return url.toString()
+}
+
 export function useLiveMatch() {
   const [state, setState] = useState(initial)
   useEffect(() => {
-    const controller = new AbortController()
-    let timer: number
     let match: Match | null = null
     let balls: Ball[] = []
-    let cursor = 0
-    async function poll() {
-      const { signal } = controller
-      try {
-        if (!match) {
-          const list = await get<Match[]>('/api/matches', signal)
-          match = list.find(item => item.id === 'demo') ?? null
-          if (!match) {
-            if (!signal.aborted) setState({ ...initial, loading: false })
-            return
-          }
-          cursor = Math.max(0, match.seq - historySize)
-        }
-        const data = await get<{ balls: Ball[] }>('/api/matches/demo/balls?since=' + cursor, signal)
-        balls = append(balls, data.balls, cursor)
-        const latest = balls.at(-1)
-        if (latest) {
-          cursor = latest.seq
-          match = { id: latest.matchId, seq: latest.seq, matchCycleId: latest.matchCycleId, scoreboard: latest.scoreboard }
-        }
-        if (!signal.aborted) setState({ match, balls, error: false, loading: false })
-      } catch {
-        if (!signal.aborted) setState({ match, balls, error: true, loading: false })
-      } finally {
-        // Single flight, including during reconnect. The cursor only moves after a contiguous response.
-        if (!signal.aborted) timer = window.setTimeout(poll, 2000)
+    let socket: WebSocket | undefined
+    let request: AbortController | undefined
+    let timer: number | undefined
+    let attempts = 0
+    let historyLoaded = false
+    let recovery = false
+
+    function show(connection: Connection) {
+      setState({ match, balls, connection, loading: false })
+    }
+
+    function cancel() {
+      window.clearTimeout(timer)
+      request?.abort()
+      const previous = socket
+      socket = undefined
+      previous?.close()
+    }
+
+    function retry() {
+      cancel()
+      if (!navigator.onLine) {
+        show('Offline')
+        return
+      }
+      show('Reconnecting')
+      const backoff = Math.min(15000, 500 * 2 ** attempts++)
+      timer = window.setTimeout(connect, backoff * (0.5 + Math.random() / 2))
+    }
+
+    function apply(incoming: Ball[], cursor: number) {
+      const updated = append(balls, incoming, cursor)
+      const latest = updated.at(-1)
+      if (latest && (!match || latest.seq >= match.seq)) {
+        balls = updated
+        match = { id: latest.matchId, seq: latest.seq, matchCycleId: latest.matchCycleId, scoreboard: latest.scoreboard }
       }
     }
-    void poll()
+
+    function subscribe(cursor: number) {
+      const ws = new WebSocket(socketUrl(cursor))
+      socket = ws
+      timer = window.setTimeout(retry, 10000)
+      ws.onopen = () => {
+        if (socket !== ws) return
+        window.clearTimeout(timer)
+        show('Live')
+      }
+      ws.onmessage = event => {
+        if (socket !== ws || !match) return
+        try {
+          const ball: Ball = JSON.parse(event.data)
+          if (Number.isSafeInteger(ball.seq) && ball.seq <= match.seq) return
+          apply([ball], match.seq)
+          attempts = 0
+          show('Live')
+        } catch {
+          // Never advance across a gap. Retire this socket before REST recovery.
+          recovery = true
+          retry()
+        }
+      }
+      ws.onclose = ws.onerror = () => {
+        if (socket === ws) retry()
+      }
+    }
+
+    async function connect() {
+      cancel()
+      if (!navigator.onLine) {
+        show('Offline')
+        return
+      }
+      if (match) show('Reconnecting')
+      request = new AbortController()
+      const { signal } = request
+      try {
+        if (!historyLoaded) {
+          const list = await get<Match[]>('/api/matches', signal)
+          if (signal.aborted) return
+          match = list.find(item => item.id === 'demo') ?? null
+          if (!match) {
+            show('Connecting')
+            timer = window.setTimeout(connect, 5000)
+            return
+          }
+          show('Connecting')
+          const since = Math.max(0, match.seq - historySize)
+          const history = await get<{ balls: Ball[] }>('/api/matches/demo/balls?since=' + since, signal)
+          if (signal.aborted) return
+          apply(history.balls, since)
+          historyLoaded = true
+        } else if (match && recovery) {
+          const data = await get<{ balls: Ball[] }>('/api/matches/demo/balls?since=' + match.seq, signal)
+          if (signal.aborted) return
+          apply(data.balls, match.seq)
+          recovery = false
+        }
+        // The server replays everything committed between our last REST read and registration.
+        if (match) subscribe(match.seq)
+      } catch {
+        if (!signal.aborted) retry()
+      }
+    }
+
+    function offline() {
+      cancel()
+      show('Offline')
+    }
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', connect)
+    void connect()
     return () => {
-      controller.abort()
-      window.clearTimeout(timer)
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', connect)
+      cancel()
     }
   }, [])
   return state

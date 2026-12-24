@@ -1,6 +1,8 @@
 package com.krikbuzz.live.match;
 
 import com.krikbuzz.live.KrikbuzzLiveApplication;
+import com.krikbuzz.live.websocket.Viewer;
+import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -35,9 +37,17 @@ class SimulatorRestartTest {
                 .run();
     }
 
+    private static int port(ConfigurableApplicationContext context) {
+        return ((WebServerApplicationContext) context).getWebServer().getPort();
+    }
+
     @Test
-    void scheduledAttemptsSurviveCompleteContextRestart() {
+    void scheduledAttemptsSurviveCompleteContextRestart() throws Exception {
+        long cursor;
         try (var first = boot(true)) {
+            try (var viewer = new Viewer(port(first), "demo", 0)) {
+                cursor = viewer.expect(1).path("seq").asLong();
+            }
             var db = first.getBean(JdbcTemplate.class);
             await().atMost(Duration.ofSeconds(15)).until(() ->
                     db.queryForObject("SELECT count(*) FROM krikbuzz.deliveries", Integer.class) >= 4);
@@ -54,6 +64,9 @@ class SimulatorRestartTest {
             var next = service.advance("demo", false);
             assertThat(next.seq()).isEqualTo(before.seq() + 1);
             assertThat(next.scoreboard().runs()).isEqualTo(before.scoreboard().runs() + next.runs() + next.extras());
+            try (var viewer = new Viewer(port(second), "demo", cursor)) {
+                for (long seq = cursor + 1; seq <= next.seq(); seq++) viewer.expect(seq);
+            }
             assertThat(next.inningsId()).isEqualTo(before.scoreboard().inningsId());
         }
     }

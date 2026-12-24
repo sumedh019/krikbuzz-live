@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 3 provides an always-live simulated T20, a polling scoreboard, persistent ball history and the existing account system. WebSockets, predictions, chat and AI are planned in the [roadmap](docs/ROADMAP.md).
+Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 4 streams a simulated T20 over native WebSockets, with persistent ball history, reconnect replay and fan accounts. Predictions, chat and AI are planned in the [roadmap](docs/ROADMAP.md).
 
 ## Prerequisites
 
@@ -46,7 +46,7 @@ npm ci
 npm run dev
 ```
 
-Expect `{"status":"ok"}`. Open [localhost:5173](http://localhost:5173) or the URL shown by Vite. The page should display **Backend connected**. If unavailable, check the Spring Boot logs and `docker compose ps`, then use the refresh button. Vite proxies /api to port 8080.
+Expect `{"status":"ok"}`. Open [localhost:5173](http://localhost:5173) or the URL shown by Vite. The page should display **Backend connected**. If unavailable, check the Spring Boot logs and `docker compose ps`, then use the refresh button. Vite proxies /api requests and /ws upgrades to port 8080. The match badge changes from **Connecting** to **Live** when the socket opens.
 
 **4. Stop local services.** Press Ctrl+C in both application terminals, then run `docker compose down` from the root. The database volume persists.
 
@@ -90,10 +90,11 @@ For verification, run `.\mvnw.cmd clean verify` in backend and `npm.cmd test` an
 
 ## Simulated T20
 
-Opening the dashboard requires no login. The match ID is always `demo`. India bats first against Australia using fictional lineups. All deliveries and results are simulated. The page polls every two seconds, keeps the most recent 24 attempts and shows the current innings. Use **Sign in** in the header for account access.
+Opening the dashboard requires no login. The match ID is always `demo`. India bats first against Australia using fictional lineups. All deliveries and results are simulated. The dashboard loads a REST snapshot, keeps the latest 24 attempts and shows live deliveries for the current innings. Use **Sign in** in the header for account access.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
+| WS_ALLOWED_ORIGINS | empty | Same-origin browsers by default. To allow additional sites, supply comma-separated exact HTTP(S) origins such as `https://fans.example.org`. Wildcards fail startup. |
 | SIMULATION_ENABLED | true | Set false for manual-only operation or isolated tests. |
 | SIMULATION_INTERVAL_MS | 2500 | Minimum interval between automatic attempts in milliseconds. The scheduler checks due times every 100 ms. Keep the default for the live demo. |
 
@@ -153,6 +154,41 @@ Player names in the scoreboard describe the next attempt during play. A complete
 **GET /api/matches/{id}/balls?since=seq** is public. Its sole response field is `balls`, an ascending array of the exact events above with seq strictly greater than the cursor, including previous cycles. The default cursor is zero. An up-to-date or ahead-of-stream cursor returns `{"balls":[]}`. Invalid, negative, empty or overflowing cursors return 400. Unknown match IDs return 404 for replay and authorized simulation. A full replay can be large. Save the last applied seq and resume from it.
 
 The event's over (1–20) and ball (1–6) identify the next legal slot **before** the attempt. The feed displays over minus one followed by the ball number. Wides and no-balls reuse the slot, each with a distinct seq. Event runs are off the bat, extras are additional and the scoreboard includes both. Event freeHit describes the current delivery and scoreboard.freeHit describes the next. See [cricket rules and consistency](docs/ARCHITECTURE.md#scoring-and-state) for the outcome catalogue and limitations.
+
+### Live WebSocket API
+
+Open `/ws?matchId=demo&since=102` to receive sequence 103 onward once 102 exists. Use zero to start at the beginning. This is an anonymous, read-only native WebSocket. Never include credentials. Each text frame is **one complete JSON object** identical to the [ball example above](#match-api), including its scoreboard. There is no array wrapper or subscription message.
+
+Try this in the dashboard browser console. Close the test viewer with `viewer.close()`.
+
+```js
+const url = new URL('/ws?matchId=demo&since=0', location.origin)
+url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+const viewer = new WebSocket(url)
+viewer.onmessage = ({ data }) => console.log(JSON.parse(data))
+```
+
+- Supply exactly one matchId (1–64 ASCII letters, digits, underscores or hyphens) and one since (1–19 decimal digits, nonnegative signed BIGINT no greater than the committed head). Missing, extra, repeated, malformed or ahead-of-stream parameters return HTTP 400. Unknown matches return 404. Disallowed browser origins return 403. Native clients may omit Origin.
+- Serve production traffic through HTTPS/WSS. Forward upgrades and preserve the public host and scheme or explicitly allow the public browser origin. Set the proxy idle timeout above the heartbeat interval. Browsers respond automatically to protocol pings. Application text or binary input is rejected (1008, or 1009 for oversized frames).
+- On disconnect, resume from the last **applied** sequence. The server closes overloaded viewers with 1013 when possible. A transport failure may appear as an abnormal closure. The dashboard shows **Offline** or **Reconnecting**, preserves the last score and backs off with jitter. A sequence gap triggers REST recovery before resubscription. Healthy connections need no REST polling.
+
+### Reproduce the local latency and replay checks
+
+Start PostgreSQL and Spring Boot with the default simulator interval. From the repository root on the same host, run the dependency-free Node.js 24 script.
+
+```bash
+node tests/load/realtime.mjs http://127.0.0.1:8080
+```
+
+The script opens 50 clients, reads the committed head after all upgrades and measures the next 20 deliveries. Latency is Node receipt time minus the persisted ball timestamp, which PostgreSQL supplies before the scoring commit. Keep clocks synchronized. Percentiles use nearest rank. The script then disconnects everyone for at least three deliveries, resumes each cursor and checks replay through a new live delivery. Sequence errors, unexpected disconnects, timeout or any live latency above 1,000 ms fail the run.
+
+In a local Phase 4 run with the packaged Spring Boot JAR, Docker PostgreSQL and Node 24 on one host, all 50 clients received sequences 159–178. All 50 then replayed 179–181 (150 receipts) and received live sequence 182. No gaps or duplicates were detected.
+
+| Live receipts | p50 | p95 | p99 | Maximum | Over 1 second |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 51 ms | 300 ms | 307 ms | 313 ms | 0 |
+
+These measurements apply only to this local run. Public network latency and multi-instance performance remain unverified.
 
 ## Authentication
 

@@ -18,7 +18,11 @@ Implemented fan registration, login, BCrypt, JWT verification, database-backed r
 
 ## Phase 3 progress
 
-Implemented the fictional India versus Australia T20, transactional scoring, continuous scheduling, administrator simulation, persistent cycle and innings history, ordered REST replay, post-commit application events and the temporary polling scoreboard. Tests cover score reconciliation, innings boundaries, rollback, contention, restart, replay and API permissions. The public match ID remains demo. Phase 4 will replace polling with native WebSocket subscriptions and verify live delivery latency and reconnect behavior.
+Implemented the fictional India versus Australia T20, transactional scoring, continuous scheduling, administrator simulation, persistent cycle and innings history, ordered REST replay, post-commit application events and the temporary polling scoreboard. Tests cover score reconciliation, innings boundaries, rollback, contention, restart, replay and API permissions. The public match ID remains demo.
+
+## Phase 4 progress
+
+Implemented native read-only WebSockets, ordered database replay, bounded per-viewer queues, heartbeat cleanup and dashboard reconnects. Tests exercise rollback, missed notifications, overlapping replay, restart, duplicate publication, concurrent simulation, disconnected clients and slow consumers. The [single-host load check](../README.md#reproduce-the-local-latency-and-replay-checks) verifies 50 simultaneous viewers across 20 live deliveries, then disconnects and resumes all 50. Revalidate latency in the eventual hosting environment. Redis fan-out remains a later enhancement.
 
 ## Later enhancements
 

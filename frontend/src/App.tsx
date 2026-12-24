@@ -21,13 +21,16 @@ export function App() {
     const controller = new AbortController()
     async function refresh() {
       const result = await checkHealth(controller.signal)
-      if (!controller.signal.aborted) setStatus(result)
+      if (!controller.signal.aborted) setStatus(navigator.onLine ? result : 'offline')
     }
     void refresh()
-    const timer = window.setInterval(refresh, 15000)
+    function offline() { setStatus('offline') }
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', refresh)
     return () => {
       controller.abort()
-      window.clearInterval(timer)
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', refresh)
     }
   }, [attempt])
 

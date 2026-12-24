@@ -98,20 +98,24 @@ function Feed({ balls }: { balls: Ball[] }) {
 }
 
 export function Dashboard() {
-  const { match, balls, loading, error } = useLiveMatch()
-  if (loading) return <p className="message" role="status">Loading match…</p>
-  const warning = error && <p className="notice" role="alert">Match feed disconnected. Retrying…</p>
+  const { match, balls, loading, connection } = useLiveMatch()
+  if (loading) return <p className="message" role="status">Connecting to match…</p>
+  const error = connection === 'Offline' || connection === 'Reconnecting'
+  const warning = error && <p className="notice" role="alert">
+    {connection === 'Offline' ? 'Offline. Waiting for your network.' : 'Reconnecting to the match…'}
+    {match && ' Showing the last confirmed score.'}
+  </p>
   if (!match) return warning || <p className="message">No simulated match available.</p>
   const current = balls.filter(ball => ball.inningsId === match.scoreboard.inningsId)
   return (
     <main className="wrap dashboard">
       <div className="match-header">
         <div>
-          <p>T20 · Match {match.matchCycleId}</p>
+          <p>Simulated T20 · Match {match.matchCycleId}</p>
           <h1>India <span>vs</span> Australia</h1>
         </div>
-        <strong className={'badge' + (error ? ' stale' : '')}>
-          {error ? 'Simulation paused on screen' : 'Live simulation'}
+        <strong role="status" className={'badge' + (connection !== 'Live' ? ' stale' : '')}>
+          {connection}
         </strong>
       </div>
       {warning}
@@ -122,7 +126,7 @@ export function Dashboard() {
         </div>
         <Feed balls={current} />
       </div>
-      <footer>Simulated T20 with fictional squads · Updated every 2 seconds</footer>
+      <footer>Simulated T20 with fictional squads · Live ball-by-ball feed</footer>
     </main>
   )
 }
