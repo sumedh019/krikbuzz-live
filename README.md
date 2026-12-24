@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 4 streams a simulated T20 over native WebSockets, with persistent ball history, reconnect replay and fan accounts. Predictions, chat and AI are planned in the [roadmap](docs/ROADMAP.md).
+Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 5 streams a simulated T20 over native WebSockets, with persistent ball history, reconnect replay, over predictions and live fan rankings. Chat and AI are planned in the [roadmap](docs/ROADMAP.md).
 
 ## Prerequisites
 
@@ -155,9 +155,53 @@ Player names in the scoreboard describe the next attempt during play. A complete
 
 The event's over (1–20) and ball (1–6) identify the next legal slot **before** the attempt. The feed displays over minus one followed by the ball number. Wides and no-balls reuse the slot, each with a distinct seq. Event runs are off the bat, extras are additional and the scoreboard includes both. Event freeHit describes the current delivery and scoreboard.freeHit describes the next. See [cricket rules and consistency](docs/ARCHITECTURE.md#scoring-and-state) for the outcome catalogue and limitations.
 
+### Over predictions and leaderboard
+
+Everyone can watch and see rankings. Sign in, choose a window under **Predict the over**, select a runs bucket and submit once. The default window is the first unstarted over of the active innings. During the first innings you can also choose over 1 of the chase. During the chase you can choose over 1 of the next match. The selector includes match cycle and innings. An innings break leaves just the upcoming opening over available. Play continues automatically.
+
+```bash
+base=http://127.0.0.1:8080/api/matches/demo
+curl -fsS "$base/predictions"
+curl -fsS "$base/leaderboard"
+# Supply a valid signup or login token in FAN_TOKEN. Choose a currently open window.
+curl -fsS -H "Authorization: Bearer $FAN_TOKEN" "$base/predictions"
+curl -fsS -X POST "$base/predictions" -H "Authorization: Bearer $FAN_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"innings":1,"over":8,"bucket":"6-10"}'
+```
+
+**GET /api/matches/{id}/predictions** returns the open windows and, with a Bearer token, the caller's latest 20 predictions in descending match, innings and over order. Anonymous viewers receive an empty personal list. Each prediction has the same fields as the POST response.
+
+```json
+{"windows":[{"matchCycleId":3,"innings":1,"over":8},{"matchCycleId":3,"innings":2,"over":1}],"predictions":[]}
+```
+
+**POST /api/matches/{id}/predictions** requires a valid Bearer token. Send integer innings (1–2), integer over (1–20) and exactly one of `0-5`, `6-10`, `11+`. The server resolves the unique eligible window under lock. Include the optional positive integer `matchCycleId` from the window to guard against stale submissions. The dashboard always sends it. The three-field request alone cannot distinguish a delayed request from an identical slot in a later game.
+
+Example HTTP 200 response
+
+```json
+{
+  "id":"e7629009-7097-49ac-88ae-9328c1377420","matchId":"demo","matchCycleId":3,
+  "innings":1,"over":8,"bucket":"6-10","actualBucket":null,"status":"PENDING",
+  "points":0,"submittedAt":"2026-12-24T08:00:00Z","settledAt":null
+}
+```
+
+A pick is final. The first attempt locks the over, even a wide or no-ball. After six legal balls the persisted team total including extras determines the bucket. An exact match earns 10 points, an adjacent bucket earns 3, and opposite extremes earn 0. A settled pick has status `SETTLED`, actualBucket and settledAt. At innings end, an incomplete over and all unplayed overs become `VOID` with zero points, null actualBucket and a settlement timestamp. A completed final over still scores.
+
+**GET /api/matches/{id}/leaderboard** is public. It aggregates settled picks across all cycles of this public match. Ranks start at 1 in descending points, then descending correct count, then ascending internal user UUID. The UUID stays private. A Bearer token marks the caller's entry with `mine`. An empty board has `entries: []`. Display names are public.
+
+```json
+{"version":1,"entries":[{"rank":1,"name":"Cricket Fan","points":10,"settled":1,"correct":1,"mine":false}]}
+```
+
+Invalid input returns 400, missing required authentication or invalid tokens return 401, unknown matches return 404, and duplicate, locked, unavailable or stale requests return 409. Errors use the existing JSON format, for example `{"error":"Over locked or unavailable"}`.
+
 ### Live WebSocket API
 
-Open `/ws?matchId=demo&since=102` to receive sequence 103 onward once 102 exists. Use zero to start at the beginning. This is an anonymous, read-only native WebSocket. Never include credentials. Each text frame is **one complete JSON object** identical to the [ball example above](#match-api), including its scoreboard. There is no array wrapper or subscription message.
+Open `/ws?matchId=demo&since=102` to receive sequence 103 onward once 102 exists. Use zero to start at the beginning. This is an anonymous, read-only native WebSocket. Never include credentials. Each ball frame is **one complete JSON object** identical to the [ball example above](#match-api), including its scoreboard. There is no array wrapper or subscription message.
+
+A separate `{"type":"leaderboard","matchId":"demo","version":1}` message signals a committed rankings change. It has no ball sequence. Fetch the latest standings and personal predictions on this signal and on reconnect. Intermediate versions can coalesce. Only ball frames participate in ordered replay.
 
 Try this in the dashboard browser console. Close the test viewer with `viewer.close()`.
 
@@ -182,13 +226,26 @@ node tests/load/realtime.mjs http://127.0.0.1:8080
 
 The script opens 50 clients, reads the committed head after all upgrades and measures the next 20 deliveries. Latency is Node receipt time minus the persisted ball timestamp, which PostgreSQL supplies before the scoring commit. Keep clocks synchronized. Percentiles use nearest rank. The script then disconnects everyone for at least three deliveries, resumes each cursor and checks replay through a new live delivery. Sequence errors, unexpected disconnects, timeout or any live latency above 1,000 ms fail the run.
 
+For a Phase 5 regression check, sign in and submit a next-over prediction during play. Start the command below before settlement. It also fails if any of the 50 clients misses a leaderboard notification during the live window. Use a fresh simulation early in the first innings to avoid an innings-ending void. The script leaves account creation and submission to the tester.
+
+```bash
+node tests/load/realtime.mjs http://127.0.0.1:8080 --expect-leaderboard
+```
+
 In a local Phase 4 run with the packaged Spring Boot JAR, Docker PostgreSQL and Node 24 on one host, all 50 clients received sequences 159–178. All 50 then replayed 179–181 (150 receipts) and received live sequence 182. No gaps or duplicates were detected.
 
 | Live receipts | p50 | p95 | p99 | Maximum | Over 1 second |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1,000 | 51 ms | 300 ms | 307 ms | 313 ms | 0 |
 
-These measurements apply only to this local run. Public network latency and multi-instance performance remain unverified.
+Phase 5 repeated this test on a single host with real settlements. Both runs delivered all 1,000 measured balls and replayed 150 missed receipts with zero gaps or duplicates. The first run overlapped browser verification. The repeat explicitly required a leaderboard update at every client, and all 50 received one.
+
+| Phase 5 live sequences | p50 | p95 | p99 | Maximum | Over 1 second |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3–22 | 66 ms | 150 ms | 533 ms | 533 ms | 0 |
+| 35–54 | 50 ms | 106 ms | 145 ms | 145 ms | 0 |
+
+These measurements apply only to local runs. Public network latency and multi-instance performance remain unverified.
 
 ## Authentication
 

@@ -9,6 +9,7 @@ import java.util.Optional;
 /** Bounded reads of the same immutable JSONB events used by REST. No open cursor during socket I/O. */
 @Repository
 public class DeliveryLog {
+    public record Head(long seq, long leaderboardVersion) {}
     public record Frame(long seq, String payload) {}
 
     private final JdbcTemplate db;
@@ -18,8 +19,12 @@ public class DeliveryLog {
     }
 
     public Optional<Long> latest(String matchId) {
-        return db.query("SELECT last_seq FROM krikbuzz.matches WHERE id = ?",
-                (row, n) -> row.getLong(1), matchId).stream().findFirst();
+        return head(matchId).map(Head::seq);
+    }
+
+    public Optional<Head> head(String matchId) {
+        return db.query("SELECT last_seq, leaderboard_version FROM krikbuzz.matches WHERE id = ?",
+                (row, n) -> new Head(row.getLong(1), row.getLong(2)), matchId).stream().findFirst();
     }
 
     public List<Frame> page(String matchId, long after, long through) {

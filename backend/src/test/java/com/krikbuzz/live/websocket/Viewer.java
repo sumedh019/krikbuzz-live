@@ -49,10 +49,14 @@ public final class Viewer implements WebSocket.Listener, AutoCloseable {
         return null;
     }
 
-    public JsonNode expect(long seq) throws Exception {
+    public JsonNode next() throws Exception {
         String payload = messages.poll(8, TimeUnit.SECONDS);
-        assertThat(payload).as("delivery %s", seq).isNotNull();
-        var ball = JSON.readTree(payload);
+        assertThat(payload).as("WebSocket message").isNotNull();
+        return JSON.readTree(payload);
+    }
+
+    public JsonNode expect(long seq) throws Exception {
+        var ball = next();
         assertThat(ball.path("seq").asLong()).isEqualTo(seq);
         assertThat(ball.path("type").asText()).isEqualTo("ball");
         return ball;

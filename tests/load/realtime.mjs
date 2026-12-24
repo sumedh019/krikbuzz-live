@@ -9,6 +9,7 @@ const count = 50
 const deliveries = 20
 const sessions = new Set()
 const errors = []
+const notified = new Set()
 const limit = Date.now() + 180000
 
 async function latest() {
@@ -34,6 +35,12 @@ function connect(id, since) {
     const now = Date.now()
     try {
       const ball = JSON.parse(event.data)
+      if (ball.type === 'leaderboard') {
+        assert.equal(ball.matchId, 'demo')
+        assert.ok(Number.isSafeInteger(ball.version) && !('seq' in ball))
+        notified.add(id)
+        return
+      }
       assert.equal(ball.type, 'ball')
       assert.equal(ball.matchId, 'demo')
       assert.ok(Number.isSafeInteger(ball.seq))
@@ -82,6 +89,10 @@ try {
   console.log(JSON.stringify({ clients: count, deliveries, samples: times.length, p50Ms: percentile(.5),
     p95Ms: percentile(.95), p99Ms: percentile(.99), maxMs: times.at(-1), overOneSecond: late }))
 
+  console.log('Clients notified of leaderboard changes:', notified.size)
+  if (process.argv.includes('--expect-leaderboard')) {
+    assert.equal(notified.size, count, 'Some clients missed the leaderboard change')
+  }
   clients.forEach(disconnect)
   await until(() => sessions.size === 0, 'disconnect')
   const before = await latest()

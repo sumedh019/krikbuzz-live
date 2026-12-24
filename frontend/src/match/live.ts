@@ -57,6 +57,7 @@ function socketUrl(cursor: number) {
 
 export function useLiveMatch() {
   const [state, setState] = useState(initial)
+  const [boardVersion, setBoardVersion] = useState(0)
   useEffect(() => {
     let match: Match | null = null
     let balls: Ball[] = []
@@ -111,7 +112,13 @@ export function useLiveMatch() {
       ws.onmessage = event => {
         if (socket !== ws || !match) return
         try {
-          const ball: Ball = JSON.parse(event.data)
+          const ball: Ball | { type: 'leaderboard'; matchId: string; version: number } = JSON.parse(event.data)
+          if (ball.type === 'leaderboard') {
+            if (ball.matchId === match.id && Number.isSafeInteger(ball.version)) {
+              setBoardVersion(previous => Math.max(previous, ball.version))
+            }
+            return
+          }
           if (Number.isSafeInteger(ball.seq) && ball.seq <= match.seq) return
           apply([ball], match.seq)
           attempts = 0
@@ -178,5 +185,5 @@ export function useLiveMatch() {
       cancel()
     }
   }, [])
-  return state
+  return { ...state, boardVersion }
 }

@@ -33,6 +33,12 @@ class MatchStore {
         return db.query("SELECT * FROM krikbuzz.matches ORDER BY id", DataClassRowMapper.newInstance(Match.class));
     }
 
+    Match find(String id) {
+        return db.query("SELECT * FROM krikbuzz.matches WHERE id = ?",
+                DataClassRowMapper.newInstance(Match.class), id).stream().findFirst()
+                .orElseThrow(MatchNotFoundException::new);
+    }
+
     Match lock(String id) {
         return db.query("SELECT * FROM krikbuzz.matches WHERE id = ? FOR UPDATE",
                 DataClassRowMapper.newInstance(Match.class), id).stream().findFirst()

@@ -2,6 +2,7 @@ package com.krikbuzz.live.common;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krikbuzz.live.auth.EmailConflictException;
+import com.krikbuzz.live.prediction.PredictionConflict;
 import com.krikbuzz.live.match.MatchNotFoundException;
 import com.krikbuzz.live.match.InvalidCursorException;
 import jakarta.servlet.http.HttpServletResponse;
@@ -35,6 +36,11 @@ public class ApiErrors {
     @ExceptionHandler(MatchNotFoundException.class)
     ResponseEntity<ErrorBody> unknownMatch() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorBody("Unknown match"));
+    }
+
+    @ExceptionHandler(PredictionConflict.class)
+    ResponseEntity<ErrorBody> predictionConflict(PredictionConflict conflict) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorBody(conflict.getMessage()));
     }
 
     @ExceptionHandler(EmailConflictException.class)

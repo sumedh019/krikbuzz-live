@@ -79,7 +79,10 @@ class BallHub extends AbstractWebSocketHandler {
             if (room.checkedAt == 0 || now - room.checkedAt >= TimeUnit.MILLISECONDS.toNanos(300)) {
                 room.checkedAt = now;
                 // Recover a lost notification even if no subsequent delivery arrives.
-                room.target.accumulateAndGet(log.latest(id).orElseThrow(), Math::max);
+                var head = log.head(id).orElseThrow();
+                room.target.accumulateAndGet(head.seq(), Math::max);
+                // A durable invalidation survives lost dispatch events and costs no aggregate query.
+                for (Subscriber client : room.clients) client.leaderboard(head.leaderboardVersion());
             }
             long target = room.target.get();
             if (room.sent >= target) return;

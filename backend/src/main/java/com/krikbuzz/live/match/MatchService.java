@@ -1,5 +1,6 @@
 package com.krikbuzz.live.match;
 
+import com.krikbuzz.live.prediction.PredictionSettlement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,13 +23,16 @@ public class MatchService {
     private final BallDispatcher dispatcher;
     private final TransactionTemplate write;
     private final long interval;
+    private final PredictionSettlement settlement;
 
     MatchService(MatchStore store, OutcomeSource outcomes, BallDispatcher dispatcher,
-                 PlatformTransactionManager transactions, @Value("${simulation.interval-ms}") long interval) {
+                 PredictionSettlement settlement, PlatformTransactionManager transactions,
+                 @Value("${simulation.interval-ms}") long interval) {
         if (interval <= 0) throw new IllegalArgumentException("Simulation interval must be positive");
         this.store = store;
         this.outcomes = outcomes;
         this.dispatcher = dispatcher;
+        this.settlement = settlement;
         this.write = new TransactionTemplate(transactions);
         this.interval = interval;
     }
@@ -85,6 +89,7 @@ public class MatchService {
                 card.batting().get(i.strikerIndex()).name(), card.bowling().get(i.bowlerIndex()).name(),
                 outcome, outcome.runs, outcome.extras, outcome.wicket(), now, after.snapshot());
         store.save(event, after, i, scheduled ? now.plusMillis(interval) : due);
+        settlement.finish(event);
         return event;
     }
 }

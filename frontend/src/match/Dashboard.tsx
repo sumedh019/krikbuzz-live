@@ -1,3 +1,5 @@
+import { FanPanels } from '../prediction/FanPanels'
+import type { Session } from '../auth/api'
 import { Flag } from './Flag'
 import { useLiveMatch, type Ball, type Match, type Score } from './live'
 import './dashboard.css'
@@ -97,8 +99,8 @@ function Feed({ balls }: { balls: Ball[] }) {
   )
 }
 
-export function Dashboard() {
-  const { match, balls, loading, connection } = useLiveMatch()
+export function Dashboard({ session, signIn }: { session: Session | null; signIn: () => void }) {
+  const { match, balls, loading, connection, boardVersion } = useLiveMatch()
   if (loading) return <p className="message" role="status">Connecting to match…</p>
   const error = connection === 'Offline' || connection === 'Reconnecting'
   const warning = error && <p className="notice" role="alert">
@@ -120,10 +122,12 @@ export function Dashboard() {
       </div>
       {warning}
       <div className="board-grid">
-        <div>
-          <ScorePanel match={match} balls={current} />
-          <Figures score={match.scoreboard} />
-        </div>
+        <ScorePanel match={match} balls={current} />
+        <FanPanels key={session?.user.id ?? 'public'} token={session?.token} signIn={signIn}
+          cycle={match.matchCycleId} innings={match.scoreboard.innings}
+          live={connection === 'Live'} revision={boardVersion}
+          boundary={[match.scoreboard.inningsId, current.at(-1)?.over, match.scoreboard.inningsComplete].join('/')} />
+        <Figures score={match.scoreboard} />
         <Feed balls={current} />
       </div>
       <footer>Simulated T20 with fictional squads · Live ball-by-ball feed</footer>

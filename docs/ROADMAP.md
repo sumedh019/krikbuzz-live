@@ -24,6 +24,10 @@ Implemented the fictional India versus Australia T20, transactional scoring, con
 
 Implemented native read-only WebSockets, ordered database replay, bounded per-viewer queues, heartbeat cleanup and dashboard reconnects. Tests exercise rollback, missed notifications, overlapping replay, restart, duplicate publication, concurrent simulation, disconnected clients and slow consumers. The [single-host load check](../README.md#reproduce-the-local-latency-and-replay-checks) verifies 50 simultaneous viewers across 20 live deliveries, then disconnects and resumes all 50. Revalidate latency in the eventual hosting environment. Redis fan-out remains a later enhancement.
 
+## Phase 5 progress
+
+Implemented authenticated, immutable predictions for the next unstarted over and advance opening overs, including the next match cycle. A shared match lock coordinates submission with the first attempt. Over completion settles pending picks once, with partial or unplayed overs voided at innings end. Public cumulative standings refresh via independent WebSocket notifications. PostgreSQL tests cover lock races in both orders, scoring boundaries, retries, restart, rollback, rollover and privacy. Browser tests cover submission, conflict handling, reconnect and live updates.
+
 ## Later enhancements
 
 Validate Redis Pub/Sub with multiple application instances and message loss. Add grounded innings summaries, offline PWA support, opt-in wicket notifications and voice Q&A after the core assignment.
