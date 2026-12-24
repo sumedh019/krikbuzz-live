@@ -1,0 +1,55 @@
+.predictions, .standings { padding: 20px 22px; min-width: 0; font-size: 14px; }
+@media (min-width: 851px) {
+  .standings { grid-column: 2; grid-row: 1; }
+  .predictions { grid-column: 1; grid-row: 2; }
+  .board-grid .feed { grid-column: 2; grid-row: 2 / 4; }
+}
+.fan-heading, .pick-action, .pick-history > div {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.fan-heading { margin-bottom: 14px; }
+.fan-heading h2 { font-size: 20px; font-weight: bold; letter-spacing: -.03em; }
+.fan-heading span, .my-rank, .mine { background: #e8f7e6; color: #12613d; }
+.fan-heading span { font-size: 12px; font-weight: bold; padding: 4px 10px; border-radius: 22px; }
+.slot-select select {
+  width: 100%; font-weight: 600; padding: 10px; border: 1px solid #c6d7cd; border-radius: 10px;
+  background: #f7faf6; color: #164d3b; min-height: 44px;
+}
+.predictions fieldset { min-width: 0; margin: 14px 0; }
+.predictions legend { margin-bottom: 8px; }
+.buckets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.buckets label { position: relative; }
+.buckets input { position: absolute; inset: 0; width: 100%; opacity: 0; }
+.buckets input:enabled { cursor: pointer; }
+.buckets span { display: grid; place-items: center; height: 46px; border: 1px solid #c4d6cc; border-radius: 10px;
+  font-size: 17px; font-weight: bold; }
+.buckets input:enabled:hover + span { border-color: #14694b; background: #f4faf3; }
+.buckets input:checked + span, .buckets input:checked:hover + span {
+  border: 2px solid #11704f; color: #0c5039; background: #daf4dd;
+}
+.buckets input:focus-visible + span { outline: 3px solid #097359; outline-offset: 3px; }
+.pick-action p, .empty-ranks, .pick-history { color: #50695f; font-size: 13px; }
+.pick-action button { padding: 11px 16px; border-radius: 12px; background: #104b39; color: white; font-weight: bold; }
+.pick-action button:enabled:hover { background: #16694e; }
+.pick-action button:disabled { background: #dde8e0; color: #52665b; }
+.pick-history { margin-top: 14px; max-height: 102px; overflow-y: auto; }
+.pick-history > div { border-top: 1px solid #dfe9e1; padding: 9px 0; flex-wrap: wrap; }
+.pick-history b, .pick-action strong { color: #116146; }
+.board-grid [role=alert] { margin-block: 10px; color: #943017; }
+.retry { text-decoration: underline; font-weight: 700; }
+.my-rank { font-weight: bold; border-radius: 8px; padding: 7px 10px; margin-bottom: 8px; }
+.empty-ranks { padding: 24px 8px; text-align: center; }
+.rank-list { overflow: auto; max-height: 196px; }
+.rank-list table { width: 100%; text-align: right; font-size: 13px; }
+.rank-list :is(th,td) { padding: 9px 6px; }
+.rank-list thead { color: #51695f; background: #f5f8f5; font-size: 12px; position: sticky; top: 0; }
+.rank-list th:nth-child(2) { text-align: left; overflow-wrap: anywhere; }
+.rank-list tbody tr { border-bottom: 1px solid #edf1ed; }
+.rank-list tbody tr:first-child td:first-child { color: #99500b; font-weight: 700; }
+@media (max-width: 600px) {
+  .predictions, .standings { padding: 16px; }
+  .slot-select select { font-size: 13px; padding-inline: 6px; }
+  .pick-action button { padding-inline: 12px; }
+  .rank-list :is(th, td) { padding-inline: 4px; }
+  .pick-action p, .pick-history { font-size: 12px; }
+}

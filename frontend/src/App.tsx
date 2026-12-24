@@ -67,7 +67,7 @@ export function App() {
         <button className="close" aria-label="Close account" onClick={() => modal.current?.close()}>×</button>
         <Account />
       </dialog>
-      <Dashboard />
+      <Dashboard session={session} signIn={() => modal.current?.showModal()} />
     </>
   )
 }

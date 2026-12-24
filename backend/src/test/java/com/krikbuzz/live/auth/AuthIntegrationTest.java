@@ -17,7 +17,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -63,11 +62,7 @@ class AuthIntegrationTest {
 
     @RestController
     static class Routes {
-        @GetMapping("/api/matches/{id}/leaderboard")
-        String publicView() { return "view"; }
-
-        @PostMapping({"/api/matches/{id}/predictions",
-                "/api/matches/{id}/chat", "/api/matches/{id}/ask", "/other"})
+        @PostMapping({"/api/matches/{id}/chat", "/api/matches/{id}/ask", "/other"})
         String write() { return "allowed"; }
     }
 
@@ -186,7 +181,13 @@ class AuthIntegrationTest {
             String path = "/api/matches/demo/" + action;
             mvc.perform(post(path)).andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.error").value("Authentication required"));
-            mvc.perform(post(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+            var request = post(path).header("Authorization", "Bearer " + token);
+            if (action.equals("predictions")) {
+                request.contentType(APPLICATION_JSON).content("""
+                        {"innings":2,"over":1,"bucket":"6-10"}
+                        """);
+            }
+            mvc.perform(request).andExpect(status().isOk());
         }
         mvc.perform(post(SIMULATE)).andExpect(status().isUnauthorized());
         mvc.perform(post(SIMULATE).header("Authorization", "Bearer " + token)).andExpect(status().isForbidden())
@@ -200,6 +201,7 @@ class AuthIntegrationTest {
         }
         jdbc.update("update krikbuzz.users set role='ADMIN' where email='viewer@example.com'");
         mvc.perform(post(SIMULATE).header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+        jdbc.update("delete from krikbuzz.predictions where user_id=?", UUID.fromString(fan.at("/user/id").asText()));
         jdbc.update("delete from krikbuzz.users where email='viewer@example.com'");
         mvc.perform(post(SIMULATE).header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
     }

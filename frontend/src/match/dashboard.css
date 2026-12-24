@@ -58,7 +58,7 @@
 .chip.SIX { background: #ffda78; color: #583908; }
 .chip.BOWLED { background: #d74130; color: white; }
 .chip.WIDE, .chip.NO_BALL, .chip.BYE, .chip.LEG_BYE { color: #244776; background: #d4e9ff; }
-.figures { margin-top: 20px; }
+
 .figures table { width: 100%; font-size: 14px; text-align: right; }
 .figures caption { padding: 16px 22px; text-align: left; }
 .figures .team-name { font-size: 18px; }
@@ -83,7 +83,7 @@
 @media (max-width: 850px) {
   .board-grid { grid-template-columns: 1fr; gap: 16px; }
   .feed ol { flex: auto; height: auto; max-height: 520px; }
-  .figures { margin-top: 16px; }
+
 }
 @media (max-width: 600px) {
   .bar { min-height: 62px; gap: 5px; }

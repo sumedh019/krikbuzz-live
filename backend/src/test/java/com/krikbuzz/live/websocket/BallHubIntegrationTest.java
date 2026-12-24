@@ -222,7 +222,7 @@ class BallHubIntegrationTest {
     void blockedAndFailingWriterCannotBlockRealViewerOrSimulation() throws Exception {
         var slow = mock(WebSocketSession.class);
         var attributes = new ConcurrentHashMap<String, Object>();
-        attributes.put("subscription", new SocketConfig.Subscription("demo", 0, 0));
+        attributes.put("subscription", new SocketConfig.Subscription("demo", 0, 0, 0));
         when(slow.getAttributes()).thenReturn(attributes);
         when(slow.isOpen()).thenReturn(true);
         var blocked = new CountDownLatch(1);

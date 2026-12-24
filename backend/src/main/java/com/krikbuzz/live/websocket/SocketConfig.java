@@ -20,7 +20,7 @@ import java.util.Set;
 @Configuration
 @EnableWebSocket
 class SocketConfig implements WebSocketConfigurer, HandshakeInterceptor {
-    record Subscription(String matchId, long since, long atHandshake) {}
+    record Subscription(String matchId, long since, long atHandshake, long leaderboardVersion) {}
 
     private final BallHub hub;
     private final DeliveryLog log;
@@ -62,10 +62,11 @@ class SocketConfig implements WebSocketConfigurer, HandshakeInterceptor {
         } catch (NumberFormatException overflow) {
             return reject(response, HttpStatus.BAD_REQUEST);
         }
-        var latest = log.latest(id);
+        var latest = log.head(id);
         if (latest.isEmpty()) return reject(response, HttpStatus.NOT_FOUND);
-        if (since > latest.get()) return reject(response, HttpStatus.BAD_REQUEST);
-        attributes.put("subscription", new Subscription(id, since, latest.get()));
+        if (since > latest.get().seq()) return reject(response, HttpStatus.BAD_REQUEST);
+        attributes.put("subscription", new Subscription(id, since, latest.get().seq(),
+                latest.get().leaderboardVersion()));
         return true;
     }
 

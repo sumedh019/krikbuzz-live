@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
 import { Dashboard } from './Dashboard'
 import { append, type Ball } from './live'
 
@@ -38,7 +39,7 @@ class FakeSocket {
     sockets.push(this)
   }
 
-  receive(ball: Ball) {
+  receive(ball: Ball | { type: 'leaderboard'; matchId: string; version: number }) {
     this.onmessage?.({ data: JSON.stringify(ball) })
   }
 }
@@ -52,13 +53,17 @@ async function start(history = [delivery(1)]) {
   const request = vi.fn()
     .mockResolvedValueOnce(Response.json([{ id: 'demo', ...delivery(1) }]))
     .mockResolvedValueOnce(Response.json({ balls: history }))
-  vi.stubGlobal('fetch', request)
-  const { unmount } = render(<Dashboard />)
+  vi.stubGlobal('fetch', (path: string, options: RequestInit) => {
+    if (path.endsWith('/predictions')) return Promise.resolve(Response.json({ windows: [], predictions: [] }))
+    if (path.endsWith('/leaderboard')) return Promise.resolve(Response.json({ version: 0, entries: [] }))
+    return request(path, options)
+  })
+  const { unmount } = render(<Dashboard session={null} signIn={vi.fn()} />)
   expect(screen.getByText('Connecting to match…')).toBeTruthy()
   await act(() => vi.advanceTimersByTimeAsync(0))
   expect(screen.getByText('Connecting')).toBeTruthy()
   const socket = sockets[0]
-  act(() => socket.onopen?.())
+  await act(async () => socket.onopen?.())
   expect(screen.getByText('Live')).toBeTruthy()
   return { socket, request, unmount }
 }
@@ -100,7 +105,7 @@ it('retains score on disconnect and processes replay from the last accepted sequ
   expect(screen.getByText('2/0')).toBeTruthy()
   await act(() => vi.advanceTimersByTimeAsync(500))
   expect(sockets[1].url).toMatch(/since=2$/)
-  act(() => {
+  await act(async () => {
     sockets[1].onopen?.()
     sockets[1].receive(delivery(3))
     sockets[1].receive(delivery(4))
@@ -122,7 +127,7 @@ it('retires an out-of-order stream and uses REST to repair a gap before resubscr
   await act(() => vi.advanceTimersByTimeAsync(500))
   expect(request.mock.calls[2][0]).toBe('/api/matches/demo/balls?since=1')
   expect(sockets[1].url).toMatch(/since=3$/)
-  act(() => sockets[1].onopen?.())
+  await act(async () => sockets[1].onopen?.())
   expect(screen.getByText('3/0')).toBeTruthy()
   expect(screen.getAllByRole('listitem')).toHaveLength(3)
 })
@@ -144,17 +149,109 @@ it('waits for the network before reconnecting and cancels delayed retries on unm
 
 it('handles an empty match list', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([])))
-  render(<Dashboard />)
+  render(<Dashboard session={null} signIn={vi.fn()} />)
   expect(await screen.findByText('No simulated match available.')).toBeTruthy()
 })
 
 it('shows a disconnected state when the match endpoint fails', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })))
-  render(<Dashboard />)
+  render(<Dashboard session={null} signIn={vi.fn()} />)
   expect(await screen.findByRole('alert')).toBeTruthy()
 })
 
 it('bounds the feed and refuses to advance across a gap', () => {
   expect(append([], Array.from({ length: 30 }, (_, n) => delivery(n + 1)), 0)).toHaveLength(24)
   expect(() => append([], [delivery(2)], 0)).toThrow('Incomplete replay')
+})
+
+const next = { matchCycleId: 1, innings: 1, over: 2 }
+const chase = { matchCycleId: 1, innings: 2, over: 1 }
+const submitted = { ...next, id: 'pick', bucket: '6-10', status: 'PENDING', points: 0 }
+const row = { name: 'Fan', rank: 1, settled: 1, correct: 1, points: 10, mine: true }
+const fan = { user: { id: 'one', name: 'Fan', email: 'fan@example.com', role: 'FAN' as const }, token: crypto.randomUUID() }
+
+async function openPanels(signedIn = true) {
+  sockets.length = 0
+  const state = {
+    predictions: { windows: [next, chase], predictions: [] as (typeof submitted & { actualBucket?: string })[] },
+    entries: [] as typeof row[], conflict: false,
+  }
+  const fetch = vi.fn(async (path: string, init: RequestInit) => {
+    if (path === '/api/matches') return Response.json([{ id: 'demo', ...delivery(1) }])
+    if (path.includes('/balls?')) return Response.json({ balls: [delivery(1)] })
+    if (path.endsWith('/leaderboard')) return Response.json({ entries: state.entries })
+    if (init.method === 'POST') {
+      if (state.conflict) {
+        state.predictions.windows = [chase]
+        return new Response(null, { status: 409 })
+      }
+      state.predictions.predictions = [submitted]
+      return Response.json(submitted)
+    }
+    return Response.json(state.predictions)
+  })
+  vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('WebSocket', FakeSocket)
+  const signIn = vi.fn()
+  render(<Dashboard session={signedIn ? fan : null} signIn={signIn} />)
+  await screen.findByText('Connecting')
+  const socket = sockets[0]
+  await act(async () => socket.onopen?.())
+  return { user: userEvent.setup(), state, socket, fetch, signIn }
+}
+
+it('keeps the match public and offers sign-in before prediction', async () => {
+  const { signIn, user } = await openPanels(false)
+  expect(screen.getByText('1/0')).toBeTruthy()
+  expect(screen.getByText(/first settled predictions/)).toBeTruthy()
+  await user.click(screen.getByText('Sign in to predict'))
+  expect(signIn).toHaveBeenCalledOnce()
+})
+
+it('sends a cycle-bound authenticated choice, shows the lock and refreshes rankings independently', async () => {
+  const { user, state, fetch, socket } = await openPanels()
+  await user.click(screen.getByRole('radio', { name: '6-10' }))
+  await user.click(screen.getByText('Submit prediction'))
+  expect(fetch).toHaveBeenCalledWith('/api/matches/demo/predictions', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ ...next, bucket: '6-10' }),
+    headers: expect.objectContaining({ Authorization: 'Bearer ' + fan.token }),
+  }))
+  expect(await screen.findByText('Submitted · 6-10')).toBeTruthy()
+  state.predictions.windows = [{ ...next, over: 3 }, chase]
+  await act(async () => socket.receive({ ...delivery(2), over: 2 }))
+  expect(screen.getByText('Locked')).toBeTruthy()
+  state.predictions.predictions = [{ ...submitted, status: 'SETTLED', points: 10, actualBucket: '6-10' }]
+  state.entries = [row]
+  await act(async () => socket.receive({ type: 'leaderboard', matchId: 'demo', version: 1 }))
+  expect(screen.getByText('Your rank #1 · 10 pts')).toBeTruthy()
+  expect(screen.getByText('Settled · 6-10 · +10 pts')).toBeTruthy()
+  const calls = fetch.mock.calls.length
+  await act(async () => {
+    socket.receive({ type: 'leaderboard', matchId: 'demo', version: 1 })
+    socket.receive({ ...delivery(3), over: 2 })
+  })
+  expect(fetch.mock.calls.length).toBe(calls)
+  expect(screen.getByText('3/0')).toBeTruthy()
+  expect(socket.close).not.toHaveBeenCalled()
+})
+
+it('handles a conflict without resubmitting the old choice for another over', async () => {
+  const { state, user } = await openPanels()
+  state.conflict = true
+  await user.click(screen.getByRole('radio', { name: '0-5' }))
+  await user.click(screen.getByText('Submit prediction'))
+  expect(await screen.findByText(/Over locked or already submitted/)).toBeTruthy()
+  expect((screen.getByLabelText('Prediction window') as HTMLSelectElement).value).toBe('1/2/1')
+  expect((screen.getByText('Submit prediction') as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('reloads private predictions and public standings when the socket reopens', async () => {
+  const { state } = await openPanels()
+  act(() => window.dispatchEvent(new Event('offline')))
+  state.predictions = { windows: [chase], predictions: [{ ...submitted, status: 'VOID' }] }
+  state.entries = [row]
+  act(() => window.dispatchEvent(new Event('online')))
+  await act(async () => sockets[1].onopen?.())
+  expect(screen.getByText('Void · 0 pts')).toBeTruthy()
+  expect(screen.getByText('Your rank #1 · 10 pts')).toBeTruthy()
 })

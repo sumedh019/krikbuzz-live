@@ -24,6 +24,9 @@ final class Subscriber {
     private final String matchId;
     private volatile long lastPong = System.nanoTime();
     private volatile long cursor;
+    // Latest-only invalidations never consume ball queue capacity or change the replay cursor.
+    private volatile long leaderboardVersion;
+    private long notifiedVersion;
     private long lastPing = lastPong;
 
     Subscriber(WebSocketSession socket, DeliveryLog log, SocketConfig.Subscription subscription) {
@@ -31,12 +34,17 @@ final class Subscriber {
         this.log = log;
         this.matchId = subscription.matchId();
         this.cursor = subscription.since();
+        this.notifiedVersion = subscription.leaderboardVersion();
     }
 
     void offer(Frame frame) {
         if (frame.seq() > cursor && closing.get() == null && !pending.offer(frame)) {
             stop(OVERLOADED);
         }
+    }
+
+    void leaderboard(long version) {
+        leaderboardVersion = version;
     }
 
     void pong() {
@@ -55,6 +63,14 @@ final class Subscriber {
             if (frame != null && frame.seq() > cursor) {
                 if (frame.seq() > cursor + 1) replayThrough(frame.seq() - 1);
                 if (active()) send(frame);
+            }
+            long version = leaderboardVersion;
+            if (active() && version > notifiedVersion) {
+                // The handshake restricts matchId to ASCII letters, digits, underscores and hyphens.
+                socket.sendMessage(new TextMessage("""
+                        {"type":"leaderboard","matchId":"%s","version":%d}
+                        """.formatted(matchId, version)));
+                notifiedVersion = version;
             }
             heartbeat();
         }

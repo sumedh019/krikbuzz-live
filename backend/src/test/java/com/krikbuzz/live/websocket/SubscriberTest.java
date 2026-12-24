@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 class SubscriberTest {
     private final WebSocketSession socket = mock(WebSocketSession.class);
     private final DeliveryLog log = mock(DeliveryLog.class);
-    private final Subscriber viewer = new Subscriber(socket, log, new SocketConfig.Subscription("demo", 0, 0));
+    private final Subscriber viewer = new Subscriber(socket, log, new SocketConfig.Subscription("demo", 0, 0, 0));
 
     @Test
     @org.junit.jupiter.api.Timeout(5)

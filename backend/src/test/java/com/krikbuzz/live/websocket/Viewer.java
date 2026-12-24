@@ -49,10 +49,14 @@ public final class Viewer implements WebSocket.Listener, AutoCloseable {
         return null;
     }
 
-    public JsonNode expect(long seq) throws Exception {
+    public JsonNode next() throws Exception {
         String payload = messages.poll(8, TimeUnit.SECONDS);
-        assertThat(payload).as("delivery %s", seq).isNotNull();
-        var ball = JSON.readTree(payload);
+        assertThat(payload).as("WebSocket message").isNotNull();
+        return JSON.readTree(payload);
+    }
+
+    public JsonNode expect(long seq) throws Exception {
+        var ball = next();
         assertThat(ball.path("seq").asLong()).isEqualTo(seq);
         assertThat(ball.path("type").asText()).isEqualTo("ball");
         return ball;
@@ -60,6 +64,8 @@ public final class Viewer implements WebSocket.Listener, AutoCloseable {
 
     @Override
     public void close() {
-        if (!socket.isOutputClosed()) socket.sendClose(1000, "").join();
+        // The JDK acknowledges a peer close after onClose returns. During that callback
+        // isOutputClosed() can still be false even though a second close would race the reply.
+        if (!closed.isDone() && !socket.isOutputClosed()) socket.sendClose(1000, "").join();
     }
 }

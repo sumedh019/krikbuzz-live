@@ -29,7 +29,7 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(rules -> rules
                         .requestMatchers(GET, "/api/health", "/api/matches", "/api/matches/{id}/balls",
-                                "/api/matches/{id}/leaderboard", "/ws").permitAll()
+                                "/api/matches/{id}/leaderboard", "/api/matches/{id}/predictions", "/ws").permitAll()
                         .requestMatchers(POST, "/api/auth/signup", "/api/auth/login").permitAll()
                         .requestMatchers(POST, "/api/matches/{id}/predictions", "/api/matches/{id}/chat",
                                 "/api/matches/{id}/ask").authenticated()
