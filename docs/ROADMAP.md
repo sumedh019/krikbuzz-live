@@ -35,7 +35,7 @@ Implemented persistent public match history, JWT-authenticated submission, five 
 
 ## Phase 7 progress (M6)
 
-V7 adds persistent commentary, restart recovery, request budgets and per-account question throttling. The dashboard upgrades factual fallback lines as constrained Gemini compositions arrive, restores the visible feed after reconnect and supports authenticated questions about the current simulated innings. The server builds answers from a consistent database snapshot and refuses unsupported questions.
+V7 adds persistent commentary, restart recovery, request budgets and per-account question throttling. The dashboard upgrades factual fallback lines as constrained Gemini compositions arrive, restores the visible feed after reconnect and supports authenticated questions about current and past simulated games. Gemini translates free-form wording into up to three validated queries. The server filters stored deliveries by innings, over range and player or team, calculates the requested statistics and asks for clarification on ambiguous names. A frozen sequence keeps each answer consistent while the simulation continues.
 
 The automated suite uses mocked providers. Before release, confirm both new tasks with genuine Gemini credentials, review the model's accepted composition rate and allocate adequate quota for the chosen coverage. The default allowance does not cover 24-hour AI generation. Verify public latency separately.
 

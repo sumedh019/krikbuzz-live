@@ -4,8 +4,10 @@ import com.krikbuzz.live.match.MatchFacts;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
+import java.util.stream.Collectors;
 
 @Service
 class AskService {
@@ -31,15 +33,22 @@ class AskService {
                 ON CONFLICT (user_id) DO UPDATE SET next_at=excluded.next_at
                 WHERE l.next_at <= clock_timestamp()
                 """, user) == 0) throw new RateLimited();
-        var snapshot = facts.current(id);
-        String question = Question.normalize(input);
-        if (!Question.supported(question)) return REFUSAL;
+        var head = facts.capture(id);
+        if (Question.unsafe(input)) return REFUSAL;
         if (!capacity.tryAcquire()) throw new AiProvider.Unavailable();
         try {
             if (provider.unavailable()) throw new AiProvider.Unavailable();
             budget.ask();
-            Question intent = Question.classify(provider, question);
-            return intent == null ? REFUSAL : intent.answer(snapshot);
+            Question plan = Question.interpret(provider, input.strip());
+            if (plan.status() == Question.Status.UNSUPPORTED) return REFUSAL;
+            if (plan.status() == Question.Status.CLARIFY) {
+                return "Please clarify the statistic, player, team or innings you mean.";
+            }
+            var games = new HashMap<Long, MatchFacts.Game>();
+            return plan.queries().stream().map(q -> {
+                var game = games.computeIfAbsent(q.cycleFor(head.cycle()), cycle -> facts.read(head, cycle));
+                return MatchAnswers.answer(head, game, q);
+            }).collect(Collectors.joining("\n"));
         } catch (AiProvider.Blocked blocked) {
             return REFUSAL;
         } finally {

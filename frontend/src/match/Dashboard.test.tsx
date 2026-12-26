@@ -394,3 +394,18 @@ it.each([[200, 'I can only answer supported questions'], [200, 'Unavailable for 
   await user.type(screen.getByLabelText('Match question'), 'Target?{Enter}')
   expect(within(screen.getByRole('region', { name: 'Ask the Match' })).getByText(new RegExp(text))).toBeTruthy()
 })
+
+it('keeps conversational phrasing and distinguishes clarifications from verified facts', async () => {
+  const { user, fetch } = await openPanels()
+  const panel = within(screen.getByRole('region', { name: 'Ask the Match' }))
+  const text = 'How did Dev do, and did anyone clear the ropes?'
+  fetch.mockResolvedValueOnce(Response.json({
+    answer: 'Please clarify which player you mean: Kiran Dev or Dev Batra?\nMatch 1 · Innings 1 · Ball #8 — 2 sixes.',
+  }))
+  await user.type(panel.getByLabelText('Match question'), text + '{Enter}')
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)![1].body))).toEqual({ question: text })
+  expect(panel.getByText(/Please clarify/).textContent).not.toContain('Match records')
+  expect(panel.getByText(/2 sixes/).textContent).toContain('Match records')
+  await user.click(panel.getByText('Who hit the last six?'))
+  expect(panel.queryByText(/Please clarify/)).toBeNull()
+})
