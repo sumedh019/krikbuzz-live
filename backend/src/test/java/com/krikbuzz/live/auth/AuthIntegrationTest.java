@@ -62,7 +62,7 @@ class AuthIntegrationTest {
 
     @RestController
     static class Routes {
-        @PostMapping({"/api/matches/{id}/chat", "/api/matches/{id}/ask", "/other"})
+        @PostMapping({"/api/matches/{id}/ask", "/other"})
         String write() { return "allowed"; }
     }
 
@@ -187,7 +187,11 @@ class AuthIntegrationTest {
                         {"innings":2,"over":1,"bucket":"6-10"}
                         """);
             }
-            mvc.perform(request).andExpect(status().isOk());
+            if (action.equals("chat")) {
+                mvc.perform(request.contentType(APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
+            } else {
+                mvc.perform(request).andExpect(status().isOk());
+            }
         }
         mvc.perform(post(SIMULATE)).andExpect(status().isUnauthorized());
         mvc.perform(post(SIMULATE).header("Authorization", "Bearer " + token)).andExpect(status().isForbidden())

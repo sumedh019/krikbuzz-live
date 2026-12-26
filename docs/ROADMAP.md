@@ -28,6 +28,10 @@ Implemented native read-only WebSockets, ordered database replay, bounded per-vi
 
 Implemented authenticated, immutable predictions for the next unstarted over and advance opening overs, including the next match cycle. A shared match lock coordinates submission with the first attempt. Over completion settles pending picks once, with partial or unplayed overs voided at innings end. Public cumulative standings refresh via independent WebSocket notifications. PostgreSQL tests cover lock races in both orders, scoring boundaries, retries, restart, rollback, rollover and privacy. Browser tests cover submission, conflict handling, reconnect and live updates.
 
+## Phase 6 progress (M5)
+
+Implemented persistent public match history, JWT-authenticated submission, five attempts per rolling ten seconds, Gemini moderation, committed chat broadcasting and reconnect recovery. Tests cover concurrent attempts, provider failures, rollback, independent WebSocket identifiers, UI feedback and duplicate suppression. The default installation permits viewing without a Gemini key and fails closed on submission. Verify the selected Gemini model with credentials before release. Commentary and grounded Q&A remain separate future work.
+
 ## Later enhancements
 
 Validate Redis Pub/Sub with multiple application instances and message loss. Add grounded innings summaries, offline PWA support, opt-in wicket notifications and voice Q&A after the core assignment.

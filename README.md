@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 5 streams a simulated T20 over native WebSockets, with persistent ball history, reconnect replay, over predictions and live fan rankings. Chat and AI are planned in the [roadmap](docs/ROADMAP.md).
+Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 6 adds moderated fan chat to the simulated T20, native WebSocket feed, over predictions and live rankings. Commentary and match Q&A are planned in the [roadmap](docs/ROADMAP.md).
 
 ## Prerequisites
 
@@ -197,11 +197,53 @@ A pick is final. The first attempt locks the over, even a wide or no-ball. After
 
 Invalid input returns 400, missing required authentication or invalid tokens return 401, unknown matches return 404, and duplicate, locked, unavailable or stale requests return 409. Errors use the existing JSON format, for example `{"error":"Over locked or unavailable"}`.
 
+### Fan chat and Gemini configuration
+
+Viewing the match and chat history, signing in, predicting and following rankings work without AI credentials. To enable posting, configure the Spring Boot environment before starting the backend. The existing Bash and PowerShell setup loads these values from a private `.env` file.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| GEMINI_API_KEY | empty | Backend-only Gemini API key. Create one in Google AI Studio for a project with API access. |
+| GEMINI_MODEL | gemini-2.5-flash | Model ID available to your project that supports structured JSON output. Omit the models/ prefix. |
+| GEMINI_TIMEOUT_MS | 5000 | Total request deadline in milliseconds, from 100 to 15000. |
+
+Keep the key out of Vite, URLs, git and logs. Restart Spring Boot after changing settings. Each admitted, valid submission sends the trimmed text to Google's Gemini API for moderation. Provider quotas, processing terms and charges may apply. Send only public content. The dashboard discloses moderation and displays the account's public name on accepted messages.
+
+**POST /api/matches/{id}/chat** requires a Bearer token. Use a nonblank single-line string of up to 500 UTF-16 units. The server derives the sender from the verified account. A successful HTTP 200 response is the same message object sent over WebSocket.
+
+```bash
+chat=http://127.0.0.1:8080/api/matches/demo/chat
+curl -i -X POST "$chat" -H "Authorization: Bearer $FAN_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"text":"What a catch!"}'
+curl -fsS "$chat?limit=30"
+curl -fsS "$chat?before=42&limit=20"
+curl -fsS "$chat?after=42&limit=20"
+```
+
+```json
+{"type":"chat","matchId":"demo","id":42,"name":"Cricket Fan","text":"What a catch!","timestamp":"2026-12-26T05:33:12.025Z"}
+```
+
+**GET /api/matches/{id}/chat** is public. It returns `{"messages":[],"hasMore":false}` for an empty chat. Messages always run oldest to newest. Without a cursor, the server returns the latest page. Use either `before` the first ID for older messages or `after` the last ID for missed messages. Both are exclusive, nonnegative integer cursors. Follow hasMore in the requested direction. The default page size is 30 and the allowed range is 1–100.
+
+| HTTP | Chat behavior |
+| --- | --- |
+| 400 | Invalid text or pagination |
+| 401 | Missing or invalid authentication for posting |
+| 404 | Unknown match |
+| 422 | Gemini blocked the message. Rephrase it. |
+| 429 | Five attempts in the last ten seconds across matches. Wait for Retry-After seconds. |
+| 503 | Missing key, provider error, timeout, unavailable capacity or invalid verdict. No message is saved. |
+
+The server counts attempts before parsing or moderation. Rejected messages never enter chat history. An unavailable provider has no permissive fallback. The browser preserves drafts on error. Check chat before manually retrying an uncertain network result, since each new POST is a new submission.
+
 ### Live WebSocket API
 
 Open `/ws?matchId=demo&since=102` to receive sequence 103 onward once 102 exists. Use zero to start at the beginning. This is an anonymous, read-only native WebSocket. Never include credentials. Each ball frame is **one complete JSON object** identical to the [ball example above](#match-api), including its scoreboard. There is no array wrapper or subscription message.
 
 A separate `{"type":"leaderboard","matchId":"demo","version":1}` message signals a committed rankings change. It has no ball sequence. Fetch the latest standings and personal predictions on this signal and on reconnect. Intermediate versions can coalesce. Only ball frames participate in ordered replay.
+
+Chat frames use `type="chat"` and a separate per-match `id`. They have no `seq`. Subscribe first, then fetch chat history. Merge by ID and use the last contiguous chat ID with `after` on reconnect. Ball replay is unchanged. WebSocket clients remain read-only.
 
 Try this in the dashboard browser console. Close the test viewer with `viewer.close()`.
 
@@ -232,6 +274,8 @@ For a Phase 5 regression check, sign in and submit a next-over prediction during
 node tests/load/realtime.mjs http://127.0.0.1:8080 --expect-leaderboard
 ```
 
+For a chat regression, use `node tests/load/realtime.mjs http://127.0.0.1:8080 --expect-chat`. After the script prints the measurement range, send an accepted message from another signed-in client. The flag requires each of the 50 viewers to receive chat, checks independent IDs and keeps all ball latency and reconnect assertions.
+
 In a local Phase 4 run with the packaged Spring Boot JAR, Docker PostgreSQL and Node 24 on one host, all 50 clients received sequences 159–178. All 50 then replayed 179–181 (150 receipts) and received live sequence 182. No gaps or duplicates were detected.
 
 | Live receipts | p50 | p95 | p99 | Maximum | Over 1 second |
@@ -244,6 +288,8 @@ Phase 5 repeated this test on a single host with real settlements. Both runs del
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 3–22 | 66 ms | 150 ms | 533 ms | 533 ms | 0 |
 | 35–54 | 50 ms | 106 ms | 145 ms | 145 ms | 0 |
+
+Phase 6 ran with PostgreSQL, a deterministic test provider and active browser chat. All 50 viewers received chat and every ball from 5 through 24. Across 1,000 live receipts, p50 was 41 ms, p95 was 102 ms, p99 was 116 ms and the maximum was 117 ms. None exceeded one second. All 50 reconnected, replayed 25–27 (150 receipts) and resumed at 28 without missing or duplicate deliveries.
 
 These measurements apply only to local runs. Public network latency and multi-instance performance remain unverified.
 
@@ -278,7 +324,7 @@ Successful responses use HTTP 200 and the same shape.
 
 Signup requires a nonblank name up to 100 characters, a valid email up to 254 characters and a nonblank password of at least eight characters and at most 72 UTF-8 bytes. Email addresses are trimmed and lowercased. Public registration always creates a FAN.
 
-Send `Authorization: Bearer <token>` on protected requests over HTTPS outside local development. Only administrators can simulate deliveries manually. Other protected match actions are reserved for later phases.
+Send `Authorization: Bearer <token>` on protected requests over HTTPS outside local development. Only administrators can simulate deliveries manually. Prediction and chat submissions require a signed-in account.
 
 | HTTP | JSON error meaning |
 | --- | --- |

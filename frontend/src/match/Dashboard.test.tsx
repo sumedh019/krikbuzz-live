@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
+import type { ChatMessage } from '../chat/useChat'
 import { Dashboard } from './Dashboard'
 import { append, type Ball } from './live'
 
@@ -39,7 +40,7 @@ class FakeSocket {
     sockets.push(this)
   }
 
-  receive(ball: Ball | { type: 'leaderboard'; matchId: string; version: number }) {
+  receive(ball: Ball | ChatMessage | { type: 'leaderboard'; matchId: string; version: number }) {
     this.onmessage?.({ data: JSON.stringify(ball) })
   }
 }
@@ -54,6 +55,7 @@ async function start(history = [delivery(1)]) {
     .mockResolvedValueOnce(Response.json([{ id: 'demo', ...delivery(1) }]))
     .mockResolvedValueOnce(Response.json({ balls: history }))
   vi.stubGlobal('fetch', (path: string, options: RequestInit) => {
+    if (path.includes('/chat')) return Promise.resolve(Response.json({ messages: [], hasMore: false }))
     if (path.endsWith('/predictions')) return Promise.resolve(Response.json({ windows: [], predictions: [] }))
     if (path.endsWith('/leaderboard')) return Promise.resolve(Response.json({ version: 0, entries: [] }))
     return request(path, options)
@@ -170,7 +172,7 @@ const submitted = { ...next, id: 'pick', bucket: '6-10', status: 'PENDING', poin
 const row = { name: 'Fan', rank: 1, settled: 1, correct: 1, points: 10, mine: true }
 const fan = { user: { id: 'one', name: 'Fan', email: 'fan@example.com', role: 'FAN' as const }, token: crypto.randomUUID() }
 
-async function openPanels(signedIn = true) {
+async function openPanels(signedIn = true, chat?: (url: string, init: RequestInit) => Promise<Response>) {
   sockets.length = 0
   const state = {
     predictions: { windows: [next, chase], predictions: [] as (typeof submitted & { actualBucket?: string })[] },
@@ -179,6 +181,7 @@ async function openPanels(signedIn = true) {
   const fetch = vi.fn(async (path: string, init: RequestInit) => {
     if (path === '/api/matches') return Response.json([{ id: 'demo', ...delivery(1) }])
     if (path.includes('/balls?')) return Response.json({ balls: [delivery(1)] })
+    if (path.includes('/chat')) return chat?.(path, init) ?? Response.json({ messages: [], hasMore: false })
     if (path.endsWith('/leaderboard')) return Response.json({ entries: state.entries })
     if (init.method === 'POST') {
       if (state.conflict) {
@@ -254,4 +257,82 @@ it('reloads private predictions and public standings when the socket reopens', a
   await act(async () => sockets[1].onopen?.())
   expect(screen.getByText('Void · 0 pts')).toBeTruthy()
   expect(screen.getByText('Your rank #1 · 10 pts')).toBeTruthy()
+})
+
+function comment(id: number): ChatMessage {
+  return { type: 'chat', matchId: 'demo', id, timestamp: new Date().toISOString(),
+    name: 'Cricket Fan', text: 'Message ' + id }
+}
+
+it('renders public chat as text and opens sign-in for guests', async () => {
+  const { socket, user, signIn } = await openPanels(false)
+  act(() => socket.receive({ ...comment(1), text: '<img src=x onerror=alert(1)>' }))
+  const log = screen.getByRole('log')
+  expect(log.querySelector('img')).toBeNull()
+  expect(within(log).getByText('<img src=x onerror=alert(1)>')).toBeTruthy()
+  expect(within(log).getByText('Cricket Fan')).toBeTruthy()
+  expect(log.querySelector('time')).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: 'Chat message' })).toBeNull()
+  await user.click(screen.getByText('Sign in to chat'))
+  expect(signIn).toHaveBeenCalledOnce()
+})
+
+it('authenticates the send, waits for acceptance and merges a socket echo once', async () => {
+  let finish!: (response: Response) => void
+  const chat = vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') return new Promise<Response>(resolve => { finish = resolve })
+    return Response.json({ messages: [], hasMore: false })
+  })
+  const { user, socket } = await openPanels(true, chat)
+  const input = screen.getByLabelText('Chat message') as HTMLInputElement
+  await user.type(input, 'Message 1{Enter}')
+  expect(chat).toHaveBeenCalledWith('/api/matches/demo/chat', expect.objectContaining({
+    method: 'POST', body: '{"text":"Message 1"}',
+    headers: expect.objectContaining({ Authorization: 'Bearer ' + fan.token }),
+  }))
+  expect(screen.getByText('Sending…')).toBeTruthy()
+  expect(screen.queryByText('Message 1')).toBeNull()
+  await act(async () => {
+    socket.receive(comment(1))
+    finish(Response.json(comment(1)))
+  })
+  expect(screen.getAllByText('Message 1')).toHaveLength(1)
+  expect(input.value).toBe('')
+})
+
+it.each([[422, 'blocked by moderation'], [429, 'Try again in 4s'], [503, 'Moderation is unavailable']] as const)(
+  'keeps rejected text in the composer and reports HTTP %i', async (status, hint) => {
+    const { user } = await openPanels(true, async (_url, init) => init.method === 'POST'
+      ? new Response(null, { status, headers: { 'Retry-After': '4' } })
+      : Response.json({ messages: [], hasMore: false }))
+    const input = screen.getByLabelText('Chat message') as HTMLInputElement
+    await user.type(input, 'My draft{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toContain(hint)
+    expect(input.value).toBe('My draft')
+    expect(screen.getByRole('log').textContent).not.toContain(input.value)
+  })
+
+it('paginates missed chat independently on reconnect and deduplicates a racing live message', async () => {
+  const chat = vi.fn(async (url: string) => {
+    if (url.endsWith('after=3')) return Response.json({ messages: [comment(4)], hasMore: false })
+    if (url.endsWith('after=1')) return Response.json({ messages: [comment(2), comment(3)], hasMore: true })
+    return Response.json({ messages: [comment(1)], hasMore: false })
+  })
+  const { socket } = await openPanels(true, chat)
+  act(() => {
+    socket.receive(delivery(2))
+    window.dispatchEvent(new Event('offline'))
+  })
+  act(() => window.dispatchEvent(new Event('online')))
+  expect(sockets[1].url).toMatch(/since=2$/)
+  await act(async () => {
+    sockets[1].onopen?.()
+    sockets[1].receive(comment(4))
+    sockets[1].receive(delivery(3))
+  })
+  expect(chat.mock.calls.map(call => call[0])).toEqual(['', '?after=1', '?after=3'].map(s => '/api/matches/demo/chat' + s))
+  expect(within(screen.getByRole('log')).getAllByText(/^Message /).map(p => p.textContent))
+    .toEqual(['Message 1', 'Message 2', 'Message 3', 'Message 4'])
+  expect(screen.getByText('3/0')).toBeTruthy()
+  expect(sockets[1].close).not.toHaveBeenCalled()
 })

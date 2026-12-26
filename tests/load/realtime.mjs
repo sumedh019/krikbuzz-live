@@ -10,6 +10,7 @@ const deliveries = 20
 const sessions = new Set()
 const errors = []
 const notified = new Set()
+const chatted = new Set()
 const limit = Date.now() + 180000
 
 async function latest() {
@@ -35,6 +36,14 @@ function connect(id, since) {
     const now = Date.now()
     try {
       const ball = JSON.parse(event.data)
+      if (ball.type === 'chat') {
+        assert.equal(ball.matchId, 'demo')
+        assert.ok(Number.isSafeInteger(ball.id) && ball.id > 0 && !('seq' in ball))
+        if (client.chatId) assert.equal(ball.id, client.chatId + 1)
+        client.chatId = ball.id
+        chatted.add(id)
+        return
+      }
       if (ball.type === 'leaderboard') {
         assert.equal(ball.matchId, 'demo')
         assert.ok(Number.isSafeInteger(ball.version) && !('seq' in ball))
@@ -92,6 +101,10 @@ try {
   console.log('Clients notified of leaderboard changes:', notified.size)
   if (process.argv.includes('--expect-leaderboard')) {
     assert.equal(notified.size, count, 'Some clients missed the leaderboard change')
+  }
+  if (process.argv.includes('--expect-chat')) {
+    assert.equal(chatted.size, count, 'Some clients missed live chat')
+    console.log('Clients receiving chat:', chatted.size)
   }
   clients.forEach(disconnect)
   await until(() => sessions.size === 0, 'disconnect')

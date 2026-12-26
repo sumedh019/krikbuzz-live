@@ -2,6 +2,8 @@ package com.krikbuzz.live.common;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krikbuzz.live.auth.EmailConflictException;
+import com.krikbuzz.live.ai.AiProvider;
+import com.krikbuzz.live.chat.ChatException;
 import com.krikbuzz.live.prediction.PredictionConflict;
 import com.krikbuzz.live.match.MatchNotFoundException;
 import com.krikbuzz.live.match.InvalidCursorException;
@@ -31,6 +33,26 @@ public class ApiErrors {
             InvalidCursorException.class})
     ResponseEntity<ErrorBody> invalidRequest() {
         return ResponseEntity.badRequest().body(new ErrorBody("Invalid request"));
+    }
+
+    @ExceptionHandler(ChatException.Invalid.class)
+    ResponseEntity<ErrorBody> invalidChat() {
+        return ResponseEntity.badRequest().body(new ErrorBody("Invalid chat message or pagination"));
+    }
+
+    @ExceptionHandler(ChatException.RateLimited.class)
+    ResponseEntity<ErrorBody> rateLimit() {
+        return ResponseEntity.status(429).body(new ErrorBody("Five chat attempts per ten seconds. Please wait."));
+    }
+
+    @ExceptionHandler(AiProvider.Blocked.class)
+    ResponseEntity<ErrorBody> blocked() {
+        return ResponseEntity.status(422).body(new ErrorBody("Message blocked by moderation. Please rephrase."));
+    }
+
+    @ExceptionHandler(AiProvider.Unavailable.class)
+    ResponseEntity<ErrorBody> unavailable() {
+        return ResponseEntity.status(503).body(new ErrorBody("Moderation unavailable. Message not sent."));
     }
 
     @ExceptionHandler(MatchNotFoundException.class)

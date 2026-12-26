@@ -1,5 +1,8 @@
 package com.krikbuzz.live.websocket;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.krikbuzz.live.chat.ChatLog;
 import com.krikbuzz.live.match.BallEvent;
 import com.krikbuzz.live.match.DeliveryLog;
 import jakarta.annotation.PostConstruct;
@@ -30,6 +33,10 @@ class BallHub extends AbstractWebSocketHandler {
     private static final Logger logger = LoggerFactory.getLogger(BallHub.class);
     private static final int MAX_CONNECTIONS = 128;
     private final DeliveryLog log;
+    private final ChatLog chat;
+    private final ObjectMapper json;
+    private final java.util.concurrent.ScheduledExecutorService chatReader =
+            Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("ws-chat").factory());
     private final ConcurrentHashMap<String, Room> rooms = new ConcurrentHashMap<>();
     private final ThreadPoolExecutor writers = new ThreadPoolExecutor(0, MAX_CONNECTIONS, 30, TimeUnit.SECONDS,
             new SynchronousQueue<>(), Thread.ofPlatform().daemon().name("ws-writer-", 0).factory());
@@ -49,17 +56,21 @@ class BallHub extends AbstractWebSocketHandler {
         }
     }
 
-    BallHub(DeliveryLog log) {
+    BallHub(DeliveryLog log, ChatLog chat, ObjectMapper json) {
+        this.chat = chat;
+        this.json = json;
         this.log = log;
     }
 
     @PostConstruct
     void start() {
+        chatReader.scheduleWithFixedDelay(() -> rooms.forEach(this::pumpChat), 0, 150, TimeUnit.MILLISECONDS);
         fanout.scheduleWithFixedDelay(() -> rooms.forEach(this::pump), 0, 15, TimeUnit.MILLISECONDS);
     }
 
     @PreDestroy
     void shutdown() {
+        chatReader.shutdownNow();
         fanout.shutdownNow();
         rooms.values().forEach(room -> room.clients.forEach(client -> client.stop(CloseStatus.GOING_AWAY)));
         writers.shutdownNow();
@@ -70,6 +81,22 @@ class BallHub extends AbstractWebSocketHandler {
         // Called inside BallDispatcher. Never touch the database, sockets or per-client queues here.
         Room room = rooms.get(ball.matchId());
         if (room != null) room.target.accumulateAndGet(ball.seq(), Math::max);
+    }
+
+    // PostgreSQL exposes only committed messages. A failed read leaves every viewer's cursor intact.
+    private void pumpChat(String id, Room room) {
+        var clients = room.clients.toArray(Subscriber[]::new);
+        if (clients.length == 0) return;
+        long after = Long.MAX_VALUE;
+        for (Subscriber client : clients) after = Math.min(after, client.queuedChat());
+        try {
+            for (var message : chat.after(id, after, 32)) {
+                String payload = json.writeValueAsString(message);
+                for (Subscriber client : clients) client.offerChat(message.id(), payload);
+            }
+        } catch (JsonProcessingException | RuntimeException failure) {
+            logger.warn("Chat delivery will retry for match {} ({})", id, failure.getClass().getSimpleName());
+        }
     }
 
     private void pump(String id, Room room) {

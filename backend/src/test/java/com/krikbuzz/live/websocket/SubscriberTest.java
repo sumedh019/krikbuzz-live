@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 class SubscriberTest {
     private final WebSocketSession socket = mock(WebSocketSession.class);
     private final DeliveryLog log = mock(DeliveryLog.class);
-    private final Subscriber viewer = new Subscriber(socket, log, new SocketConfig.Subscription("demo", 0, 0, 0));
+    private final Subscriber viewer = new Subscriber(socket, log, new SocketConfig.Subscription("demo", 0, 0, 0, 0));
 
     @Test
     @org.junit.jupiter.api.Timeout(5)
@@ -36,6 +36,16 @@ class SubscriberTest {
         viewer.offer(new Frame(4, "four"));
         viewer.run();
         assertThat(sent).containsExactly("one", "two", "three", "four");
+    }
+
+    @Test
+    void chatOverflowRetiresTheSlowViewerWithoutNetworkWrites() throws Exception {
+        when(socket.isOpen()).thenReturn(true);
+        for (int i = 1; i <= 65; i++) viewer.offerChat(i, "data");
+        assertThat(viewer.queuedChat()).isEqualTo(64);
+        verifyNoInteractions(socket);
+        viewer.close();
+        verify(socket).close(Subscriber.OVERLOADED);
     }
 
     @Test

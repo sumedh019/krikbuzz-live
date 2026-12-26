@@ -18,6 +18,9 @@ final class Subscriber {
     static final CloseStatus OVERLOADED = new CloseStatus(1013, "Reconnect from last sequence");
     private static final long PING_INTERVAL = Duration.ofSeconds(15).toNanos();
     private final ArrayBlockingQueue<Frame> pending = new ArrayBlockingQueue<>(128);
+    private final ArrayBlockingQueue<String> chat = new ArrayBlockingQueue<>(64);
+    // Only the independent chat reader advances this cursor after registration.
+    private long queuedChat;
     private final AtomicReference<CloseStatus> closing = new AtomicReference<>();
     private final WebSocketSession socket;
     private final DeliveryLog log;
@@ -34,6 +37,7 @@ final class Subscriber {
         this.log = log;
         this.matchId = subscription.matchId();
         this.cursor = subscription.since();
+        this.queuedChat = subscription.chatId();
         this.notifiedVersion = subscription.leaderboardVersion();
     }
 
@@ -41,6 +45,19 @@ final class Subscriber {
         if (frame.seq() > cursor && closing.get() == null && !pending.offer(frame)) {
             stop(OVERLOADED);
         }
+    }
+
+    long queuedChat() {
+        return queuedChat;
+    }
+
+    void offerChat(long id, String payload) {
+        if (id <= queuedChat || closing.get() != null) return;
+        if (id != queuedChat + 1 || !chat.offer(payload)) {
+            stop(OVERLOADED);
+            return;
+        }
+        queuedChat = id;
     }
 
     void leaderboard(long version) {
@@ -59,11 +76,14 @@ final class Subscriber {
         // Already registered. Live arrivals during this read and the entire replay go into pending.
         replayThrough(log.latest(matchId).orElseThrow());
         while (active()) {
-            var frame = pending.poll(500, TimeUnit.MILLISECONDS);
+            var frame = pending.poll(chat.isEmpty() ? 150 : 0, TimeUnit.MILLISECONDS);
             if (frame != null && frame.seq() > cursor) {
                 if (frame.seq() > cursor + 1) replayThrough(frame.seq() - 1);
                 if (active()) send(frame);
             }
+            // One chat message per turn so a backlog never takes priority over the next ball.
+            var message = chat.poll();
+            if (active() && message != null) write(message);
             long version = leaderboardVersion;
             if (active() && version > notifiedVersion) {
                 // The handshake restricts matchId to ASCII letters, digits, underscores and hyphens.
@@ -90,9 +110,13 @@ final class Subscriber {
 
     private void send(Frame frame) throws IOException {
         if (frame.seq() != cursor + 1) throw new IOException("Non-contiguous delivery log");
-        long start = System.nanoTime();
-        socket.sendMessage(new TextMessage(frame.payload()));
+        write(frame.payload());
         cursor = frame.seq();
+    }
+
+    private void write(String payload) throws IOException {
+        long start = System.nanoTime();
+        socket.sendMessage(new TextMessage(payload));
         if (System.nanoTime() - start > TimeUnit.SECONDS.toNanos(3)) stop(OVERLOADED);
     }
 

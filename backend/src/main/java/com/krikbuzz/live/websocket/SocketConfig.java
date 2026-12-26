@@ -1,5 +1,6 @@
 package com.krikbuzz.live.websocket;
 
+import com.krikbuzz.live.chat.ChatLog;
 import com.krikbuzz.live.match.DeliveryLog;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -20,15 +21,18 @@ import java.util.Set;
 @Configuration
 @EnableWebSocket
 class SocketConfig implements WebSocketConfigurer, HandshakeInterceptor {
-    record Subscription(String matchId, long since, long atHandshake, long leaderboardVersion) {}
+    record Subscription(String matchId, long since, long atHandshake, long leaderboardVersion, long chatId) {}
 
     private final BallHub hub;
     private final DeliveryLog log;
     private final String[] origins;
+    private final ChatLog chat;
 
-    SocketConfig(BallHub hub, DeliveryLog log, @Value("${websocket.allowed-origins}") String configured) {
+    SocketConfig(BallHub hub, DeliveryLog log, ChatLog chat,
+                 @Value("${websocket.allowed-origins}") String configured) {
         this.hub = hub;
         this.log = log;
+        this.chat = chat;
         this.origins = Arrays.stream(configured.split(",")).map(String::trim)
                 .filter(s -> !s.isEmpty()).toArray(String[]::new);
         for (String origin : origins) {
@@ -66,7 +70,7 @@ class SocketConfig implements WebSocketConfigurer, HandshakeInterceptor {
         if (latest.isEmpty()) return reject(response, HttpStatus.NOT_FOUND);
         if (since > latest.get().seq()) return reject(response, HttpStatus.BAD_REQUEST);
         attributes.put("subscription", new Subscription(id, since, latest.get().seq(),
-                latest.get().leaderboardVersion()));
+                latest.get().leaderboardVersion(), chat.head(id)));
         return true;
     }
 
