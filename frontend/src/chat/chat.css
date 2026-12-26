@@ -1,6 +1,6 @@
 .chat { display: flex; flex-direction: column; padding: 20px 22px; min-width: 0; font-size: 14px; }
 @media (min-width: 851px) {
-  .board-grid .chat { grid-area: 2 / 2; }
+  .board-grid .chat { grid-area: 3 / 2; }
 }
 .chat .fan-heading { margin-bottom: 8px; }
 .chat-log { height: 198px; flex: 1 0 198px; overflow-y: auto; overscroll-behavior: contain; }

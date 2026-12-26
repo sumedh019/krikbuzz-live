@@ -62,7 +62,7 @@ class AuthIntegrationTest {
 
     @RestController
     static class Routes {
-        @PostMapping({"/api/matches/{id}/ask", "/other"})
+        @PostMapping("/other")
         String write() { return "allowed"; }
     }
 
@@ -187,7 +187,7 @@ class AuthIntegrationTest {
                         {"innings":2,"over":1,"bucket":"6-10"}
                         """);
             }
-            if (action.equals("chat")) {
+            if (action.equals("chat") || action.equals("ask")) {
                 mvc.perform(request.contentType(APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
             } else {
                 mvc.perform(request).andExpect(status().isOk());

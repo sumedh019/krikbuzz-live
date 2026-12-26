@@ -18,6 +18,7 @@ final class Subscriber {
     static final CloseStatus OVERLOADED = new CloseStatus(1013, "Reconnect from last sequence");
     private static final long PING_INTERVAL = Duration.ofSeconds(15).toNanos();
     private final ArrayBlockingQueue<Frame> pending = new ArrayBlockingQueue<>(128);
+    private final ArrayBlockingQueue<Frame> commentary = new ArrayBlockingQueue<>(64);
     private final ArrayBlockingQueue<String> chat = new ArrayBlockingQueue<>(64);
     // Only the independent chat reader advances this cursor after registration.
     private long queuedChat;
@@ -45,6 +46,10 @@ final class Subscriber {
         if (frame.seq() > cursor && closing.get() == null && !pending.offer(frame)) {
             stop(OVERLOADED);
         }
+    }
+
+    void offerCommentary(Frame frame) {
+        if (closing.get() == null && !commentary.offer(frame)) stop(OVERLOADED);
     }
 
     long queuedChat() {
@@ -75,6 +80,9 @@ final class Subscriber {
     void run() throws IOException, InterruptedException {
         // Already registered. Live arrivals during this read and the entire replay go into pending.
         replayThrough(log.latest(matchId).orElseThrow());
+        for (Frame line : log.recentCommentary(matchId, cursor)) {
+            if (active()) write(line.payload());
+        }
         while (active()) {
             var frame = pending.poll(chat.isEmpty() ? 150 : 0, TimeUnit.MILLISECONDS);
             if (frame != null && frame.seq() > cursor) {
@@ -84,6 +92,9 @@ final class Subscriber {
             // One chat message per turn so a backlog never takes priority over the next ball.
             var message = chat.poll();
             if (active() && message != null) write(message);
+            // A fast model can finish before the ball reaches fan-out. Never move cursor here.
+            var line = commentary.peek();
+            if (active() && line != null && line.seq() <= cursor) write(commentary.remove().payload());
             long version = leaderboardVersion;
             if (active() && version > notifiedVersion) {
                 // The handshake restricts matchId to ASCII letters, digits, underscores and hyphens.

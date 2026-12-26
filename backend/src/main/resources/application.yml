@@ -28,5 +28,11 @@ websocket:
 
 gemini:
   api-key: ${GEMINI_API_KEY:}
-  model: ${GEMINI_MODEL:gemini-2.5-flash}
-  timeout-ms: ${GEMINI_TIMEOUT_MS:5000}
+  model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+  timeout-ms: ${GEMINI_TIMEOUT_MS:10000}
+  commentary-rpm: ${GEMINI_COMMENTARY_RPM:30}
+  commentary-daily: ${GEMINI_COMMENTARY_DAILY:100}
+  ask-rpm: ${GEMINI_ASK_RPM:10}
+  ask-daily: ${GEMINI_ASK_DAILY:100}
+  chat-rpm: ${GEMINI_CHAT_RPM:30}
+  chat-daily: ${GEMINI_CHAT_DAILY:500}

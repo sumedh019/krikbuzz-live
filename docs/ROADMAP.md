@@ -9,8 +9,9 @@ The day allocations are targets. Advance after the acceptance checks for the cur
 | 3. Match engine | Day 3 | Seed demo, expose matches, ordered ball history and admin-only simulation. Observe deliveries at most three seconds apart through repeated resets. Test extras, legal balls, wickets, overs and run rate. Verify sequence monotonicity after restart and simultaneous writers. |
 | 4. Live scoreboard | Day 4 | Native WebSocket clients receive committed balls within one second. Forced reconnects during writes reproduce database order without gaps or duplicates. The responsive scoreboard handles initial load, empty matches, errors and reconnects. |
 | 5. Predictions | Day 5 | Enforce one submission per user per over under races. Reject submissions once the over starts. Verify every pair of buckets against 10/3/0 scoring. Repeated settlement leaves points unchanged. Connected clients see updated rankings. |
-| 6. Chat and AI | Day 6 | The sixth message in a rolling ten-second window is rate-limited. Abusive text returns 422 and is never broadcast. Accepted messages reach subscribers. Commentary uses only ball data. Q&A answers from stored facts and refuses unsupported questions. Simulated Gemini failures do not delay deliveries or broadcasts. |
-| 7. Release checks | Day 7 | Run backend, frontend and integration suites from a clean checkout. Record k6 concurrency, latency and replay results. Exercise slow clients, restart, keyboard navigation, mobile layouts and failure states. Review secret handling and setup docs before handoff. |
+| 6. Fan chat | Day 6 | The sixth message in a rolling ten-second window is rate-limited. Abusive text returns 422 and is never broadcast. Accepted messages reach subscribers. |
+| 7. Commentary and Ask the Match | Day 7 | Commentary uses only ball data. Q&A answers from stored facts and refuses unsupported questions. Simulated Gemini failures do not delay deliveries or broadcasts. |
+| Release checks | Day 7 | Run backend, frontend and integration suites from a clean checkout. Record k6 concurrency, latency and replay results. Exercise slow clients, restart, keyboard navigation, mobile layouts and failure states. Review secret handling and setup docs before handoff. |
 
 ## Phase 2 progress
 
@@ -30,7 +31,13 @@ Implemented authenticated, immutable predictions for the next unstarted over and
 
 ## Phase 6 progress (M5)
 
-Implemented persistent public match history, JWT-authenticated submission, five attempts per rolling ten seconds, Gemini moderation, committed chat broadcasting and reconnect recovery. Tests cover concurrent attempts, provider failures, rollback, independent WebSocket identifiers, UI feedback and duplicate suppression. The default installation permits viewing without a Gemini key and fails closed on submission. Verify the selected Gemini model with credentials before release. Commentary and grounded Q&A remain separate future work.
+Implemented persistent public match history, JWT-authenticated submission, five attempts per rolling ten seconds, Gemini moderation, committed chat broadcasting and reconnect recovery. Tests cover concurrent attempts, provider failures, rollback, independent WebSocket identifiers, UI feedback and duplicate suppression. The default installation permits viewing without a Gemini key and fails closed on submission. Verify the selected Gemini model with credentials before release.
+
+## Phase 7 progress (M6)
+
+V7 adds persistent commentary, restart recovery, request budgets and per-account question throttling. The dashboard upgrades factual fallback lines as constrained Gemini compositions arrive, restores the visible feed after reconnect and supports authenticated questions about the current simulated innings. The server builds answers from a consistent database snapshot and refuses unsupported questions.
+
+The automated suite uses mocked providers. Before release, confirm both new tasks with genuine Gemini credentials, review the model's accepted composition rate and allocate adequate quota for the chosen coverage. The default allowance does not cover 24-hour AI generation. Verify public latency separately.
 
 ## Later enhancements
 

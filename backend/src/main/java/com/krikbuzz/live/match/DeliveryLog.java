@@ -27,6 +27,16 @@ public class DeliveryLog {
                 (row, n) -> new Head(row.getLong(1), row.getLong(2)), matchId).stream().findFirst();
     }
 
+    // Refresh the visible feed after registration, including upgrades missed while offline.
+    public List<Frame> recentCommentary(String matchId, long through) {
+        return db.query("""
+                SELECT seq, jsonb_build_object('type','commentary','matchId',match_id,'seq',seq,
+                    'source',source,'text',line)
+                FROM krikbuzz.commentary WHERE match_id=? AND seq>? AND seq<=? AND source='AI'
+                ORDER BY seq
+                """, (r, i) -> new Frame(r.getLong(1), r.getString(2)), matchId, through - 24, through);
+    }
+
     public List<Frame> page(String matchId, long after, long through) {
         return db.query("""
                 SELECT seq, event FROM krikbuzz.deliveries

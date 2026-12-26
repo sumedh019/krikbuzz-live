@@ -2,6 +2,7 @@ package com.krikbuzz.live.match;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.krikbuzz.live.ai.Commentary;
 import com.krikbuzz.live.match.Cricket.Card;
 import com.krikbuzz.live.match.Cricket.Innings;
 import com.krikbuzz.live.match.Scoreboard.Batter;
@@ -121,6 +122,8 @@ class MatchStore {
                 """, event.matchId(), event.seq(), i.id(), event.over(), event.ball(), bat.id(), bowl.id(),
                 event.outcome().name(), event.legalDelivery(), event.freeHit(), event.runs(), event.extras(),
                 event.wicket(), Timestamp.from(event.timestamp()), serialize(event));
+        db.update("INSERT INTO krikbuzz.commentary(match_id,seq,line) VALUES (?,?,?)",
+                event.matchId(), event.seq(), Commentary.fallback(event));
     }
 
     private String serialize(BallEvent event) {
@@ -138,7 +141,10 @@ class MatchStore {
         // A positive fetch size in a read-only transaction enables PostgreSQL cursor fetching.
         db.query(connection -> {
             var query = connection.prepareStatement("""
-                    SELECT event FROM krikbuzz.deliveries WHERE match_id=? AND seq>? ORDER BY seq
+                    SELECT CASE WHEN c.line IS NULL THEN d.event ELSE d.event ||
+                        jsonb_build_object('commentary',jsonb_build_object('text',c.line,'source',c.source)) END
+                    FROM krikbuzz.deliveries d LEFT JOIN krikbuzz.commentary c USING (match_id,seq)
+                    WHERE d.match_id=? AND d.seq>? ORDER BY d.seq
                     """);
             query.setString(1, id);
             query.setLong(2, since);

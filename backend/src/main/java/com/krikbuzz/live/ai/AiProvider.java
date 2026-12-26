@@ -8,6 +8,9 @@ import java.util.Map;
 public interface AiProvider {
     JsonNode generateJson(String instructions, String input, Map<String, Object> schema);
 
+    /** Check availability before reserving shared database budget. */
+    default boolean unavailable() { return false; }
+
     class Blocked extends RuntimeException {}
     class Unavailable extends RuntimeException {}
 }

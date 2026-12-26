@@ -1,3 +1,4 @@
+import { AskPanel } from './AskPanel'
 import { ChatPanel } from '../chat/ChatPanel'
 import { FanPanels } from '../prediction/FanPanels'
 import type { Session } from '../auth/api'
@@ -91,7 +92,12 @@ function Feed({ balls }: { balls: Ball[] }) {
             <Chip ball={ball} />
             <div>
               <p>{ball.bowler} <span>to</span> {ball.batter}</p>
-              <small>{descriptions[ball.outcome]}{ball.freeHit && ' · Free hit'} · {ball.scoreboard.runs}/{ball.scoreboard.wickets}</small>
+              <p className="call"><b className={ball.commentary?.source === 'AI' ? 'ai' : ''}>
+                {ball.commentary?.source === 'AI' ? 'AI' : 'Fallback'}</b>
+                {ball.commentary?.text ?? descriptions[ball.outcome]}</p>
+              <small>Ball #{ball.seq}{ball.freeHit && ' · Free hit'}
+                {ball.commentary?.source !== 'AI' && <> · {ball.scoreboard.runs}/{ball.scoreboard.wickets}</>}
+              </small>
             </div>
           </li>
         ))}
@@ -124,13 +130,15 @@ export function Dashboard({ session, signIn }: { session: Session | null; signIn
       {warning}
       <div className="board-grid">
         <ScorePanel match={match} balls={current} />
+        <AskPanel key={session?.user.id ?? 'anonymous'} token={session?.token} signIn={signIn}
+          cycle={match.matchCycleId} innings={match.scoreboard.innings} live={connection === 'Live'} />
+        <Feed balls={current} />
         <ChatPanel key={session?.user.id ?? 'viewer'} chat={chat} token={session?.token} live={connection === 'Live'} signIn={signIn} />
         <FanPanels key={session?.user.id ?? 'public'} token={session?.token} signIn={signIn}
           cycle={match.matchCycleId} innings={match.scoreboard.innings}
           live={connection === 'Live'} revision={boardVersion}
           boundary={[match.scoreboard.inningsId, current.at(-1)?.over, match.scoreboard.inningsComplete].join('/')} />
         <Figures score={match.scoreboard} />
-        <Feed balls={current} />
       </div>
       <footer>Simulated T20 with fictional squads · Live ball-by-ball feed</footer>
     </main>

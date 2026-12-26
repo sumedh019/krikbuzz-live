@@ -1,6 +1,7 @@
 package com.krikbuzz.live.chat;
 
 import com.krikbuzz.live.ai.AiProvider;
+import com.krikbuzz.live.ai.AiBudget;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -21,14 +22,18 @@ class ChatModeration {
             "properties", Map.of("decision", Map.of("type", "STRING", "enum", List.of("ALLOW", "BLOCK"))));
     private final Semaphore capacity = new Semaphore(8);
     private final AiProvider provider;
+    private final AiBudget budget;
 
-    ChatModeration(AiProvider provider) {
+    ChatModeration(AiProvider provider, AiBudget budget) {
+        this.budget = budget;
         this.provider = provider;
     }
 
     void check(String text) {
         if (!capacity.tryAcquire()) throw new AiProvider.Unavailable();
         try {
+            if (provider.unavailable()) throw new AiProvider.Unavailable();
+            budget.chat();
             var result = provider.generateJson(INSTRUCTIONS, text, SCHEMA);
             if (result == null || !result.isObject() || result.size() != 1
                     || !result.path("decision").isTextual()) throw new AiProvider.Unavailable();

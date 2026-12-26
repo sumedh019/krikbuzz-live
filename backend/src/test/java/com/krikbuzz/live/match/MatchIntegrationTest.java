@@ -167,6 +167,7 @@ class MatchIntegrationTest {
         try {
             assertThatThrownBy(() -> service.advance("demo", false)).isInstanceOf(DataIntegrityViolationException.class);
             assertThat(listener.events).isEmpty();
+            assertThat(db.queryForObject("SELECT count(*) FROM krikbuzz.commentary", Integer.class)).isZero();
             var match = service.matches().getFirst();
             assertThat(match.seq()).isZero();
             assertThat(match.scoreboard().runs()).isZero();

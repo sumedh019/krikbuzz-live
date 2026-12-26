@@ -13,10 +13,13 @@ export type Score = {
 }
 
 export type Match = { id: string; seq: number; matchCycleId: number; scoreboard: Score }
+type Line = { source: 'AI' | 'FALLBACK'; text: string }
+export type Commentary = Line & { type: 'commentary'; matchId: string; seq: number }
+
 export type Ball = Omit<Match, 'id'> & {
   matchId: string; inningsId: string; over: number; ball: number; batter: string; bowler: string
   runs: number; extras: number; outcome: string; wicket: boolean; freeHit: boolean
-  legalDelivery: boolean; timestamp: string; type: 'ball'
+  commentary?: Line; legalDelivery: boolean; timestamp: string; type: 'ball'
 }
 
 type Connection = 'Connecting' | 'Live' | 'Reconnecting' | 'Offline'
@@ -115,7 +118,16 @@ export function useLiveMatch() {
       ws.onmessage = event => {
         if (socket !== ws || !match) return
         try {
-          const ball: Ball | ChatMessage | { type: 'leaderboard'; matchId: string; version: number } = JSON.parse(event.data)
+          const ball: Ball | Commentary | ChatMessage | { type: 'leaderboard'; matchId: string; version: number } = JSON.parse(event.data)
+          if (ball.type === 'commentary') {
+            if (ball.matchId !== match.id || !Number.isSafeInteger(ball.seq)
+              || !['FALLBACK', 'AI'].includes(ball.source) || typeof ball.text !== 'string' || !ball.text.trim()) return
+            // The server serializes the matching ball first. Old or overlapping updates cannot rewind it.
+            balls = balls.map(row => row.seq === ball.seq && row.commentary?.source !== 'AI'
+              ? { ...row, commentary: { source: ball.source, text: ball.text } } : row)
+            show('Live')
+            return
+          }
           if (ball.type === 'chat') {
             mergeChat([ball])
             return

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import type { ChatMessage } from '../chat/useChat'
 import { Dashboard } from './Dashboard'
-import { append, type Ball } from './live'
+import { append, type Ball, type Commentary } from './live'
 
 function delivery(seq: number): Ball {
   return {
@@ -40,7 +40,7 @@ class FakeSocket {
     sockets.push(this)
   }
 
-  receive(ball: Ball | ChatMessage | { type: 'leaderboard'; matchId: string; version: number }) {
+  receive(ball: Ball | Commentary | ChatMessage | { type: 'leaderboard'; matchId: string; version: number }) {
     this.onmessage?.({ data: JSON.stringify(ball) })
   }
 }
@@ -335,4 +335,62 @@ it('paginates missed chat independently on reconnect and deduplicates a racing l
     .toEqual(['Message 1', 'Message 2', 'Message 3', 'Message 4'])
   expect(screen.getByText('3/0')).toBeTruthy()
   expect(sockets[1].close).not.toHaveBeenCalled()
+})
+
+it('upgrades the right delivery after reconnect without moving the ball cursor or downgrading AI', async () => {
+  const { socket } = await start([{ ...delivery(1), commentary: { source: 'AI', text: 'A single.' } }])
+  expect(screen.getByText('A single.')).toBeTruthy()
+  act(() => {
+    socket.receive(delivery(2))
+    socket.receive(delivery(3))
+    socket.onclose?.()
+  })
+  expect(screen.getAllByText('Fallback')).toHaveLength(2)
+  await act(() => vi.advanceTimersByTimeAsync(500))
+  expect(sockets[1].url).toMatch(/since=3$/)
+  const line: Commentary = { type: 'commentary', seq: 2, matchId: 'demo', source: 'AI', text: 'Sam takes a single.' }
+  act(() => {
+    sockets[1].onopen?.()
+    sockets[1].receive(line)
+    sockets[1].receive(line)
+    sockets[1].receive({ ...line, source: 'FALLBACK', text: 'Old' })
+    sockets[1].receive({ ...line, matchId: 'another', seq: 3, text: 'Wrong' })
+    sockets[1].receive(delivery(4))
+  })
+  const feed = screen.getAllByRole('listitem')
+  expect(feed).toHaveLength(4)
+  expect(feed[2].textContent).toContain('Sam takes a single.')
+  expect(screen.getAllByText('AI')).toHaveLength(2)
+  expect(screen.getByText('4/0')).toBeTruthy()
+  expect(sockets[1].close).not.toHaveBeenCalled()
+})
+
+it('offers sign-in before asking', async () => {
+  const { user, signIn } = await openPanels(false)
+  await user.click(screen.getByText('Sign in to ask'))
+  expect(signIn).toHaveBeenCalledOnce()
+  expect(screen.queryByLabelText('Match question')).toBeNull()
+})
+
+it('sends an authenticated suggested question and retains the answer snapshot', async () => {
+  const { user, fetch } = await openPanels()
+  let resolve!: (response: Response) => void
+  fetch.mockReturnValueOnce(new Promise<Response>(done => { resolve = done }))
+  await user.click(screen.getByText('Who is the top scorer?'))
+  await user.keyboard('{Enter}')
+  expect(screen.getByText('Checking match records…')).toBeTruthy()
+  const [url, options] = fetch.mock.calls.at(-1)!
+  expect(url).toBe('/api/matches/demo/ask')
+  expect(options.headers).toMatchObject({ Authorization: 'Bearer ' + fan.token })
+  expect(JSON.parse(String(options.body))).toEqual({ question: 'Who is the top scorer?' })
+  await act(async () => resolve(Response.json({ answer: 'Match 1 · Innings 1 · Ball #1 — Sam (1 off 1).' })))
+  expect(within(screen.getByRole('region', { name: 'Ask the Match' })).getByText(/Ball #1/)).toBeTruthy()
+})
+
+it.each([[200, 'I can only answer supported questions'], [200, 'Unavailable for match 1'],
+  [503, 'temporarily unavailable'], [429, 'three seconds']] as const)('handles ask response %i %s', async (status, text) => {
+  const { user, fetch } = await openPanels()
+  fetch.mockResolvedValueOnce(Response.json({ answer: text }, { status }))
+  await user.type(screen.getByLabelText('Match question'), 'Target?{Enter}')
+  expect(within(screen.getByRole('region', { name: 'Ask the Match' })).getByText(new RegExp(text))).toBeTruthy()
 })

@@ -1,8 +1,8 @@
 .predictions, .standings { padding: 20px 22px; min-width: 0; font-size: 14px; }
 @media (min-width: 851px) {
-  .standings { grid-column: 2; grid-row: 1; }
-  .predictions { grid-column: 1; grid-row: 2; }
-  .board-grid .feed { grid-column: 2; grid-row: 3; min-height: 315px; }
+  .standings { grid-column: 2; grid-row: 4; }
+  .predictions { grid-column: 1; grid-row: 3; }
+  .board-grid .feed { grid-column: 2; grid-row: 1 / 3; min-height: 470px; }
 }
 .fan-heading, .pick-action, .pick-history > div {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
