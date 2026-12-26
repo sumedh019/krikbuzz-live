@@ -5,6 +5,8 @@ spring:
     password: ${POSTGRES_PASSWORD}
   flyway:
     enabled: true
+    # Keep history in public even after V1 creates a schema matching POSTGRES_USER.
+    default-schema: public
     locations: classpath:db/migration
   jpa:
     open-in-view: false
