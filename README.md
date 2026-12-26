@@ -251,34 +251,40 @@ A commentary sequence identifies an existing delivery. **Only a ball advances th
 
 ### Ask the Match
 
-Sign in, then use a suggestion or enter a short English question. The authenticated endpoint accepts a single-line question of 1–200 UTF-16 units. It returns one answer field. The example below assumes the first delivery went for four.
+Sign in and ask in your own words. Gemini interprets one question of 1–200 UTF-16 units into up to three related queries. The server calculates each answer using the simulated game's stored deliveries. The public HTTP contract is unchanged. Send a single line and avoid private information.
 
 ```bash
 curl -fsS -X POST http://127.0.0.1:8080/api/matches/demo/ask \
   -H "Authorization: Bearer $FAN_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"question":"Who is the top scorer?"}'
+  -d '{"question":"How many wickets fell in the last over?"}'
 ```
+
+For example, after a completed over with one wicket followed by the eighth delivery attempt, a response could be
 
 ```json
-{"answer":"Match 1 · Innings 1 · Ball #1 — Top scoring: Aarav Sen (4 off 1)."}
+{"answer":"Match 1 · Innings 1 · Ball #8 — Over 1 · 1 down. Finn Walker (1)."}
 ```
 
-| Topic | Example |
+| Combine these filters | Example questions |
 | --- | --- |
-| Score and top scorers including ties | What is the score? / Who has scored the most runs? |
-| Wickets and bowlers | How many wickets have fallen? |
-| Rates | What is the run rate? / What is the required run rate? |
-| Boundaries | How many fours and sixes? |
-| Latest completed over in this innings | How many runs were scored in the previous over? |
-| Chase or result | What is the target? / Who won? / Who won the last match? |
+| Rankings and occurrences | Who took the most wickets? Who cleared the ropes last? |
+| Player or team, batting or bowling | How fast is Aarav Sen scoring? How many dots has Walker bowled? |
+| Phase or inclusive over range | How many did India make in the powerplay? Any boundaries or extras in overs 3 through 5? |
+| Current players | What's the striker's strike rate? How many runs has the current bowler conceded? |
+| Game and innings | How many sixes were hit in the second innings of match 1? Who won the previous game? |
+| Chase and comparison | What do they need to win? How do the two sides compare at the same stage? |
 
-Questions refer to the current innings at request time, except an explicit previous match result. The server includes match and innings context even if another delivery arrives during classification. Ball # is the persistent sequence. Unknown statistics return an unavailable answer. Unsupported wording, external statistics, future outcomes and instructions receive a refusal, for example `{"answer":"I can only answer supported questions about this simulated match."}`. Both return HTTP 200. This is a limited English question grammar. Rephrase using a suggestion if a supported topic is refused.
+Requests can cover scores, runs, wickets, legal balls, balls faced, dots, singles, doubles, triples, fours, sixes, boundaries, extras and their types, scoring rates, strike rate, economy, the target, runs needed and the result. The examples illustrate combinations. There are no required question patterns. For multiple facts the single `answer` string contains newline-separated responses.
 
-Invalid input returns 400, missing authentication 401 and unknown match 404. A PostgreSQL limit permits one valid request per account every three seconds, returning 429 with Retry-After on contention. Missing credentials, capacity, quota, invalid model output and provider timeouts return 503. No guessed or unlabeled substitute answer is returned.
+**Scope.** The default is the current simulated game and latest innings. Naming a team or player can select their batting or bowling innings. You can specify the first, second or both innings, the preceding game, or a stored match cycle by number. The last over means the last completed over. Overs start at 1, the powerplay covers overs 1–6 and partial windows are labeled. A dot is a legal delivery yielding no team runs, including a scoreless wicket. A comparison stops both teams at the same number of legal balls. Ball # is the persistent delivery sequence at the snapshot. Deliveries committed during model interpretation cannot change that snapshot.
+
+**Clarification and limits.** Names are resolved against the fictional squads. A unique surname, team abbreviation or small misspelling may work. If multiple players match, the service asks for clarification. Submit a new, self-contained question with the full name. No chat history is sent. Facts that do not yet exist, such as an unstarted chase or an over in the future, return an unavailable answer. External records, speculative outcomes, unsafe instructions and unsupported metrics receive a refusal. Clarifications, refusals and missing facts use HTTP 200 and the same `answer` field. Gemini can misinterpret a question or miss a qualifier. Check the scope in the answer and rephrase if needed.
+
+Invalid input returns 400, missing authentication 401 and unknown match 404. PostgreSQL permits one valid request per account every three seconds, returning 429 with Retry-After on contention. Missing credentials, capacity, quota, invalid model output and provider timeouts return 503. One question consumes at most one Gemini request regardless of how many facts it requests.
 
 ### Gemini budgets and coverage
 
-The default adapter uses [generateContent](https://ai.google.dev/api/generate-content) with a separate system instruction and schema-constrained JSON. Set the backend key, model and deadline above, then restart the backend. An existing .env overrides defaults, so update GEMINI_MODEL and GEMINI_TIMEOUT_MS there too. Never enter credentials in a question. Only supported question text goes to the model, without account details. Commentary receives only derived delivery facts.
+The default adapter uses [generateContent](https://ai.google.dev/api/generate-content) with a separate system instruction and schema-constrained JSON. Set the backend key, model and deadline above, then restart the backend. An existing .env overrides defaults, so update GEMINI_MODEL and GEMINI_TIMEOUT_MS there too. Never enter credentials in a question. The question text goes to Gemini for interpretation after local safety checks, without account details. Commentary receives only derived delivery facts.
 
 | Feature | Requests per calendar minute | Requests per UTC day |
 | --- | --- | --- |
@@ -347,6 +353,8 @@ Phase 5 repeated this test on a single host with real settlements. Both runs del
 Phase 6 ran with PostgreSQL, a deterministic test provider and active browser chat. All 50 viewers received chat and every ball from 5 through 24. Across 1,000 live receipts, p50 was 41 ms, p95 was 102 ms, p99 was 116 ms and the maximum was 117 ms. None exceeded one second. All 50 reconnected, replayed 25–27 (150 receipts) and resumed at 28 without missing or duplicate deliveries.
 
 Phase 7 ran the same test with `--expect-commentary --expect-chat`, PostgreSQL 17, active browser chat and Q&A. A loopback HTTP test double returned Gemini-shaped JSON with a 3.1-second commentary delay, exceeding the 2.5-second ball interval. All 50 clients received sequences 5–24, all 20 corresponding commentary updates and chat. For 1,000 live receipts, p50 was 35 ms, p95 was 190 ms, p99 was 292 ms and the maximum was 297 ms. None exceeded one second. All clients reconnected, replayed 150 missed receipts and resumed live at sequence 29 with no gaps or duplicates. This measures application behavior under a simulated provider workload. Genuine Gemini generation quality and throughput remain unverified here.
+
+The flexible Q&A regression used PostgreSQL 17, the delayed Gemini HTTP test double and all three flags (`--expect-commentary --expect-chat --expect-leaderboard`). Fans submitted predictions, chatted and asked questions in Chromium. All 50 clients received balls 4–23 and the corresponding commentary, chat and leaderboard updates. For 1,000 ball receipts, p50 was 59 ms, p95 was 206 ms, p99 was 254 ms and the maximum was 256 ms. None exceeded one second. All 50 reconnected, replayed 150 missed deliveries in total and resumed live by sequence 28 with no gaps or duplicates.
 
 These measurements apply only to local runs. Public network latency and multi-instance performance remain unverified.
 

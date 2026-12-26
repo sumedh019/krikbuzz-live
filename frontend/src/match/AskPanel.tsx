@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
-const suggestions = ['Who is the top scorer?', 'How many boundaries?', 'Runs in the last over?']
+const suggestions = ['Who is the top scorer?', 'Who hit the last six?', 'Wickets last over?']
 type Props = { token?: string; signIn: () => void; live: boolean; cycle: number; innings: number }
-type Reply = { kind: 'answer' | 'error' | 'refusal' | 'unavailable'; text: string }
+type Reply = { kind: 'answer' | 'error' | 'refusal' | 'unavailable' | 'clarification'; text: string }
+
+function replyFor(text: string): Reply {
+  if (text.startsWith('Please clarify')) return { kind: 'clarification', text }
+  if (text.startsWith('I can only')) return { kind: 'refusal', text }
+  if (text.startsWith('Unavailable')) return { kind: 'unavailable', text }
+  return { kind: 'answer', text }
+}
 
 export function AskPanel({ token, signIn, live, cycle, innings }: Props) {
   const [question, setQuestion] = useState('')
-  const [reply, setReply] = useState<Reply>()
+  const [replies, setReplies] = useState<Reply[]>([])
   const [loading, setLoading] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const pending = useRef<AbortController | null>(null)
@@ -18,7 +25,7 @@ export function AskPanel({ token, signIn, live, cycle, innings }: Props) {
     const controller = new AbortController()
     pending.current = controller
     setLoading(true)
-    setReply(undefined)
+    setReplies([])
     try {
       const response = await fetch('/api/matches/demo/ask', {
         method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -30,15 +37,14 @@ export function AskPanel({ token, signIn, live, cycle, innings }: Props) {
           : response.status === 401 ? 'Session expired. Sign in again.'
           : response.status === 400 ? 'Enter a question of up to 200 characters.'
           : 'Ask the Match is temporarily unavailable. Try again later.'
-        setReply({ kind: response.status === 503 ? 'unavailable' : 'error', text })
+        setReplies([{ kind: response.status === 503 ? 'unavailable' : 'error', text }])
         return
       }
       const { answer } = await response.json()
       if (typeof answer !== 'string' || !answer.trim()) throw new Error()
-      const kind = answer.startsWith('I can only') ? 'refusal' : answer.startsWith('Unavailable') ? 'unavailable' : 'answer'
-      setReply({ kind, text: answer })
+      setReplies(answer.split('\n').map(replyFor))
     } catch {
-      if (!controller.signal.aborted) setReply({ kind: 'error', text: 'Could not reach the match. Please retry.' })
+      if (!controller.signal.aborted) setReplies([{ kind: 'error', text: 'Could not reach the match. Please retry.' }])
     } finally {
       pending.current = null
       if (!controller.signal.aborted) setLoading(false)
@@ -47,14 +53,14 @@ export function AskPanel({ token, signIn, live, cycle, innings }: Props) {
 
   function edit(value: string) {
     setQuestion(value)
-    setReply(undefined)
+    setReplies([])
   }
 
   return <section className="panel ask" aria-label="Ask the Match">
     <div className="fan-heading">
       <h2>Ask the Match</h2><span>Match {cycle} · Innings {innings}</span>
     </div>
-    <p id="ask-help">Gemini interprets your question. Answers come from the simulated scorecard.</p>
+    <p id="ask-help">Ask in your own words about a player, team or over. Gemini interprets your question using this simulated match.</p>
     {token ? <form aria-busy={loading} onSubmit={ask}>
       <div className="suggestions">
         {suggestions.map(text => <button key={text} type="button" disabled={loading}
@@ -62,7 +68,7 @@ export function AskPanel({ token, signIn, live, cycle, innings }: Props) {
       </div>
       <div className="chat-compose">
         <input ref={input} aria-label="Match question" aria-describedby="ask-help" autoComplete="off"
-          placeholder="What’s the run rate?" value={question} maxLength={200} readOnly={loading}
+          placeholder="How many runs in the powerplay?" value={question} maxLength={200} readOnly={loading}
           onChange={e => edit(e.target.value)} />
         <button disabled={!question.trim() || !live || loading}>{loading ? 'Asking…' : 'Ask'}</button>
       </div>
@@ -70,9 +76,9 @@ export function AskPanel({ token, signIn, live, cycle, innings }: Props) {
     <div aria-live="polite">
       {loading && <p className="reply">Checking match records…</p>}
       {!live && token && <p className="reply">Questions paused until the match reconnects.</p>}
-      {reply && <p className={'reply ' + reply.kind} role={reply.kind === 'error' ? 'alert' : 'status'}>
+      {replies.map((reply, index) => <p key={index} className={'reply ' + reply.kind} role={reply.kind === 'error' ? 'alert' : 'status'}>
         {reply.kind === 'answer' && <b>Match records · </b>}{reply.text}
-      </p>}
+      </p>)}
     </div>
   </section>
 }

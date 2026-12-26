@@ -147,10 +147,25 @@ An autocommitted completion publishes a local commentary event. The existing wri
 
 ## Ask the Match
 
-1. Spring Security verifies the Bearer token. The server validates question length and type and atomically updates one krikbuzz.ask_limits row per account. The next eligible time uses the database clock.
-2. MatchFacts reads the current cycle and sequence, active innings, batting and bowling rows, latest completed over including extras and the preceding result in one read-only REPEATABLE READ transaction. The scoring engine supplies the same target, results and rates shown by the scoreboard. Zero legal balls, incomplete chases and absent overs are handled explicitly. The transaction ends before classification.
-3. An anchored English question grammar rejects other text before Gemini. Only a supported, normalized question is sent, with no identity or statistics. Gemini selects a statistic or refuses. Exactly one intent field is accepted and must match the original question's allowed topic. SQL is fixed and parameterized. Model-generated SQL, player names and prose never reach the database or answer. The server renders the snapshot, including ties for highest score. Provider failures return 503 and unavailable facts or unsupported questions receive explicit answers.
-4. The UI retains the answer's original match and sequence when the live score advances. No answer is stored in the database. Signing out clears it.
+1. Spring Security validates the Bearer token. The controller bounds input to one line of up to 200 UTF-16 units. PostgreSQL atomically reserves one request every three seconds per user. Four non-waiting admission slots, a separate persistent quota and the existing Gemini timeout protect moderation, commentary and scoring.
+2. Before calling the provider, MatchFacts captures the match cycle, last committed sequence, current scoreboard and both fictional squads in a short REPEATABLE READ transaction. The transaction closes before network I/O. Obvious injection attempts, credential requests and external records are screened locally. Remaining question text is untrusted input in a separate user message. Gemini receives no account data, stored scores, raw tables or database credentials.
+3. Gemini can return QUERY, CLARIFY or UNSUPPORTED. A query response contains one to three CricketQuery objects. Each names an allowed metric, an operation (total, leaders, first or last event, equal-stage comparison) and optional role, name, team, innings, over window and cycle. The server checks exact field names, JSON types, enums, positive cycle numbers, over bounds, ordering and compatible combinations. It rejects unsupported parameters, generated SQL, result values and model-written answer text. The response schema constrains generation and Java independently validates every query before execution.
+4. Player and team mentions must occur in the question. A canonical name always comes from the captured roster. Normalization ignores case, punctuation and accents. Team aliases and exact full or component names are accepted. Names of at least four characters permit one edit, and those of nine or more permit two, including adjacent transpositions. Equal nearest matches prompt clarification. Current striker, partner and bowler selectors use the captured scorecard. The server never prints a model-supplied name.
+5. One fixed parameterized PostgreSQL query per distinct selected cycle reads immutable events through the captured sequence, ordered by sequence. A request reads at most three cycles, each with up to 240 legal deliveries plus illegal attempts. This avoids scanning the entire history and keeps later commits and rollovers out of the answers. The server scopes by innings and over before selecting individual deliveries. It computes counts, first/last events and tied leaders from these facts. Current and historical contexts use the same scoring logic. No model field becomes SQL or executable code.
+6. Team runs include extras. Batters receive runs off the bat and face all attempts except wides, consistent with this simulator. Bowling runs exclude byes and leg byes. Dot counts include scoreless wickets and exclude illegal attempts. A run rate or economy divides runs times six by legal balls. Strike rate divides batting runs times 100 by balls faced. Zero denominators are unavailable. A same-stage comparison takes the smaller legal-ball count and stops each side at that legal delivery, including preceding extras and excluding trailing attempts. The previous completed over uses integer division by six. Powerplay and other incomplete windows carry a partial or in-progress label.
+7. The response remains a single answer string. The dashboard renders each newline-delimited fact separately as text and distinguishes clarification, missing data, refusal and provider failure. A clarification requires a new standalone question. The plan is semantically interpreted by Gemini, so a valid but unintended filter is possible. Structured validation limits what can be selected and only database facts can supply statistics. CI uses deterministic plans to exercise the query engine independently of interpretation quality.
+
+Example internal plan for a compound question about wickets and dot balls in the last completed over
+
+```json
+{
+  "status": "QUERY",
+  "queries": [
+    {"metric":"WICKETS","window":"LAST_OVER"},
+    {"metric":"DOTS","window":"LAST_OVER"}
+  ]
+}
+```
 
 ## Provider isolation and operations
 

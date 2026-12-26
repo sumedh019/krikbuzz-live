@@ -118,6 +118,7 @@
   color: #15523e; padding: 8px 10px; font-size: 13px; font-weight: 600; }
 .suggestions button:hover { background: #e1f4de; }
 .reply { margin-top: 12px; padding: 12px; border-radius: 10px; background: #edf6ef; }
+.reply.clarification { background: #edf4ff; color: #254570; }
 .reply.refusal, .reply.unavailable { background: #fff4d9; color: #694411; }
 .feed .call { font-weight: 400; margin-top: 5px; overflow-wrap: anywhere; }
 .call b { display: inline-block; font-size: 11px; background: #edf1ee; color: #47574d;

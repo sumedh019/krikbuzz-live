@@ -1,46 +1,54 @@
 package com.krikbuzz.live.match;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Comparator;
 import java.util.List;
 
+/** Freeze the public match head before interpretation. Read only immutable deliveries up to that head. */
 @Service
 public class MatchFacts {
-    public record Snapshot(long cycle, long seq, Scoreboard score, List<Scoreboard.Batter> leaders,
-                           List<Scoreboard.Bowler> wicketTakers, int fours, int sixes, Integer previousRuns,
-                           String lastResult) {}
+    public record Player(String name, String team) {}
+    public record Head(String id, long cycle, long seq, Scoreboard score, List<Player> players) {}
+    public record Game(long cycle, List<BallEvent> balls) {}
 
     private final MatchStore store;
     private final JdbcTemplate db;
+    private final ObjectMapper json;
 
-    MatchFacts(MatchStore store, JdbcTemplate db) {
+    MatchFacts(MatchStore store, JdbcTemplate db, ObjectMapper json) {
         this.store = store;
         this.db = db;
+        this.json = json;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public Snapshot current(String id) {
+    public Head capture(String id) {
         var match = store.find(id);
-        var innings = store.current(match);
-        var card = store.card(innings);
-        int top = card.batting().stream().mapToInt(Scoreboard.Batter::runs).max().orElse(0);
-        var leaders = card.batting().stream().filter(b -> b.runs() == top && b.balls() > 0).toList();
-        var takers = card.bowling().stream().filter(b -> b.wickets() > 0)
-                .sorted(Comparator.comparingInt(Scoreboard.Bowler::wickets).reversed()).toList();
-        Integer previous = db.queryForObject("""
-                SELECT max(runs) FROM krikbuzz.overs WHERE innings_id=? AND number=? AND completed
-                """, Integer.class, innings.id(), innings.legalBalls() / 6);
-        String result = db.query("""
-                SELECT event->'scoreboard'->>'result' FROM krikbuzz.deliveries
-                WHERE innings_id=(SELECT id FROM krikbuzz.innings WHERE match_id=? AND cycle_id=? AND number=2)
-                ORDER BY seq DESC LIMIT 1
-                """, (r, n) -> r.getString(1), id, match.cycleId() - 1).stream().findFirst().orElse(null);
-        return new Snapshot(match.cycleId(), match.lastSeq(), card.snapshot(), leaders, takers,
-                card.batting().stream().mapToInt(Scoreboard.Batter::fours).sum(),
-                card.batting().stream().mapToInt(Scoreboard.Batter::sixes).sum(), previous, result);
+        var players = db.query("SELECT name,team FROM krikbuzz.players WHERE team IN (?,?) ORDER BY id",
+                (r, n) -> new Player(r.getString(1), r.getString(2)), match.home(), match.away());
+        return new Head(id, match.cycleId(), match.lastSeq(), store.card(store.current(match)).snapshot(),
+                List.copyOf(players));
+    }
+
+    public Game read(Head head, long cycle) {
+        if (cycle < 1 || cycle > head.cycle()) return new Game(cycle, List.of());
+        var balls = db.query("""
+                SELECT d.event FROM krikbuzz.innings i
+                JOIN krikbuzz.deliveries d ON d.innings_id=i.id AND d.match_id=i.match_id
+                WHERE i.match_id=? AND i.cycle_id=? AND d.seq<=?
+                ORDER BY d.seq
+                """, (r, n) -> {
+            try {
+                return json.readValue(r.getString(1), BallEvent.class);
+            } catch (JsonProcessingException invalid) {
+                throw new IllegalStateException("Invalid stored delivery", invalid);
+            }
+        }, head.id(), cycle, head.seq());
+        return new Game(cycle, List.copyOf(balls));
     }
 }
