@@ -1,0 +1,82 @@
+name: krikbuzz-production
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_PASSWORD: ${DB_BOOTSTRAP_PASSWORD:?Set a separate bootstrap password}
+      APP_USER: ${POSTGRES_USER:?Set a non-superuser application role}
+      APP_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./ops/init.sql:/docker-entrypoint-initdb.d/10-app.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$APP_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    <<: *service
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Generate a random signing key}
+      JWT_LIFETIME: ${JWT_LIFETIME:-PT1H}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_NAME: ${ADMIN_NAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SIMULATION_ENABLED: "true"
+      SIMULATION_INTERVAL_MS: ${SIMULATION_INTERVAL_MS:-2500}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_TIMEOUT_MS: ${GEMINI_TIMEOUT_MS:-10000}
+      GEMINI_COMMENTARY_RPM: ${GEMINI_COMMENTARY_RPM:-30}
+      GEMINI_COMMENTARY_DAILY: ${GEMINI_COMMENTARY_DAILY:-100}
+      GEMINI_CHAT_RPM: ${GEMINI_CHAT_RPM:-30}
+      GEMINI_CHAT_DAILY: ${GEMINI_CHAT_DAILY:-500}
+      GEMINI_ASK_RPM: ${GEMINI_ASK_RPM:-10}
+      GEMINI_ASK_DAILY: ${GEMINI_ASK_DAILY:-100}
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    stop_grace_period: 40s
+
+  frontend:
+    <<: *service
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${HTTPS_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ${TLS_DIR:?Set TLS_DIR}/fullchain.pem:/etc/tls/fullchain.pem:ro
+      - ${TLS_DIR:?Set TLS_DIR}/privkey.pem:/etc/tls/privkey.pem:ro
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+
+volumes:
+  pgdata:

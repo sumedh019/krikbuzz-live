@@ -11,7 +11,7 @@ The day allocations are targets. Advance after the acceptance checks for the cur
 | 5. Predictions | Day 5 | Enforce one submission per user per over under races. Reject submissions once the over starts. Verify every pair of buckets against 10/3/0 scoring. Repeated settlement leaves points unchanged. Connected clients see updated rankings. |
 | 6. Fan chat | Day 6 | The sixth message in a rolling ten-second window is rate-limited. Abusive text returns 422 and is never broadcast. Accepted messages reach subscribers. |
 | 7. Commentary and Ask the Match | Day 7 | Commentary uses only ball data. Q&A answers from stored facts and refuses unsupported questions. Simulated Gemini failures do not delay deliveries or broadcasts. |
-| Release checks | Day 7 | Run backend, frontend and integration suites from a clean checkout. Record k6 concurrency, latency and replay results. Exercise slow clients, restart, keyboard navigation, mobile layouts and failure states. Review secret handling and setup docs before handoff. |
+| Release checks | Day 7 | Run backend, frontend and integration suites from a clean checkout. Record concurrency, latency and replay with the Node WebSocket harness. Exercise slow clients, restart, keyboard navigation, mobile layouts and failure states. Review secret handling and setup docs before handoff. |
 
 ## Phase 2 progress
 
@@ -38,6 +38,10 @@ Implemented persistent public match history, JWT-authenticated submission, five 
 V7 adds persistent commentary, restart recovery, request budgets and per-account question throttling. The dashboard upgrades factual fallback lines as constrained Gemini compositions arrive, restores the visible feed after reconnect and supports authenticated questions about current and past simulated games. Gemini translates free-form wording into up to three validated queries. The server filters stored deliveries by innings, over range and player or team, calculates the requested statistics and asks for clarification on ambiguous names. A frozen sequence keeps each answer consistent while the simulation continues.
 
 The automated suite uses mocked providers. Before release, confirm both new tasks with genuine Gemini credentials, review the model's accepted composition rate and allocate adequate quota for the chosen coverage. The default allowance does not cover 24-hour AI generation. Verify public latency separately.
+
+## Phase 8 production readiness
+
+The single-host stack adds multi-stage images, same-origin TLS and WSS, private persistent PostgreSQL, readiness checks and structured logs. V8 backfills transactional standings. History reads release connections between bounded pages. Release checks cover the disposable production stack, restart, mobile accessibility and 50 concurrent viewers. Follow the [operations guide](PRODUCTION.md) for backup, upgrade and release checks. Public hosting and genuine provider testing remain separate acceptance steps.
 
 ## Later enhancements
 

@@ -130,6 +130,24 @@ class MatchIntegrationTest {
     }
 
     @Test
+    void replaySpansPagesWithoutHoldingATransactionOrChasingNewCommits() {
+        for (int n = 0; n < 130; n++) service.advance("demo", false);
+        var received = new java.util.ArrayList<Long>();
+        service.replay("demo", 1, event -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager
+                    .isActualTransactionActive()).isFalse();
+            if (received.isEmpty()) service.advance("demo", false);
+            try {
+                received.add(json.readTree(event).get("seq").asLong());
+            } catch (java.io.IOException invalid) {
+                throw new AssertionError(invalid);
+            }
+        });
+        assertThat(received).containsExactlyElementsOf(java.util.stream.LongStream.rangeClosed(2, 130).boxed().toList());
+        assertThat(service.matches().getFirst().seq()).isEqualTo(131);
+    }
+
+    @Test
     void concurrentCallsPublishInOrderAndDoNotSkipOrOverwrite() throws Exception {
         var path = "/api/matches/demo/simulate";
         try (var pool = Executors.newFixedThreadPool(8)) {

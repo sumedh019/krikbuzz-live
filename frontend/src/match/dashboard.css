@@ -19,7 +19,7 @@
 }
 .match-header p { color: #537367; margin-bottom: 5px; }
 .match-header h1 { font-size: clamp(24px, 4vw, 38px); letter-spacing: -.045em; font-weight: bold; line-height: 1.1; }
-.match-header h1 span { font-size: .7em; color: #71877f; font-weight: 400; }
+.match-header h1 span { font-size: .7em; color: #526d63; font-weight: 400; }
 .badge { display: flex; align-items: center; gap: 8px; padding: 7px 13px; background: #daf2e4; border-radius: 22px;
   font-size: 13px; color: #096442; }
 .badge::before { content: ''; background: #139361; width: 8px; height: 8px; border-radius: 50%; }

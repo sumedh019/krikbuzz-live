@@ -45,7 +45,7 @@ public class MatchService {
                 match.cycleId(), store.card(store.current(match)).snapshot())).toList();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NEVER)
     public void replay(String id, long since, Consumer<String> emit) {
         store.replay(id, since, emit);
     }

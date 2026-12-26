@@ -9,7 +9,6 @@ import com.krikbuzz.live.match.Scoreboard.Batter;
 import com.krikbuzz.live.match.Scoreboard.Bowler;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
@@ -135,21 +134,20 @@ class MatchStore {
     }
 
     void replay(String id, long since, Consumer<String> emit) {
-        if (!db.queryForObject("SELECT EXISTS(SELECT 1 FROM krikbuzz.matches WHERE id=?)", Boolean.class, id)) {
-            throw new MatchNotFoundException();
-        }
-        // A positive fetch size in a read-only transaction enables PostgreSQL cursor fetching.
-        db.query(connection -> {
-            var query = connection.prepareStatement("""
+        // Freeze the high watermark once. Release each JDBC connection before writing to the client.
+        long through = find(id).lastSeq();
+        long cursor = since;
+        while (cursor < through) {
+            long end = cursor + Math.min(128L, through - cursor);
+            var page = db.queryForList("""
                     SELECT CASE WHEN c.line IS NULL THEN d.event ELSE d.event ||
                         jsonb_build_object('commentary',jsonb_build_object('text',c.line,'source',c.source)) END
                     FROM krikbuzz.deliveries d LEFT JOIN krikbuzz.commentary c USING (match_id,seq)
-                    WHERE d.match_id=? AND d.seq>? ORDER BY d.seq
-                    """);
-            query.setString(1, id);
-            query.setLong(2, since);
-            query.setFetchSize(128);
-            return query;
-        }, (RowCallbackHandler) row -> emit.accept(row.getString(1)));
+                    WHERE d.match_id=? AND d.seq>? AND d.seq<=? ORDER BY d.seq
+                    """, String.class, id, cursor, end);
+            if (page.size() != end - cursor) throw new IllegalStateException("Delivery gap in replay");
+            page.forEach(emit);
+            cursor = end;
+        }
     }
 }

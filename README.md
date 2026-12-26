@@ -1,6 +1,50 @@
 # Krikbuzz Live
 
-Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 7 adds grounded commentary and Ask the Match to the simulated T20, native WebSocket feed, moderated fan chat, over predictions and live rankings.
+Watch a continuously simulated India vs Australia T20, predict an upcoming over, join moderated chat and ask questions about stored match data. Squads and results are fictional. No external cricket feed is required.
+
+[Local setup](#run-locally) · [Production guide](docs/PRODUCTION.md) · [Architecture](docs/ARCHITECTURE.md) · [API](#api-at-a-glance) · [Tests](#build-and-test) · [Load results](#reproduce-the-local-latency-and-replay-checks)
+
+**Submission status.** The single-host Docker stack has been tested locally over HTTPS and WSS. Public deployment, public latency and live Gemini availability require separate verification. The [production guide](docs/PRODUCTION.md#disposable-production-checks) includes a Docker-only application build and an isolated test configuration.
+
+## How it works
+
+```text
+Browser   HTTPS + WSS   Nginx   /         React 19 + TypeScript + Tailwind
+                           │    /api, /ws
+                           ▼
+                    Spring Boot 3 / Java 21
+                  ┌────────┴─────────┐
+            PostgreSQL 17       Gemini provider
+       events, stats and picks  bounded feature quotas
+```
+
+A modular monolith shares a PostgreSQL transaction for match state, delivery persistence and prediction settlement. A committed event wakes the native WebSocket hub. Each viewer resumes after the last applied sequence. Gemini works outside scoring transactions. The dashboard can render a factual line immediately and upgrade that exact ball when validated commentary arrives. Vite provides the development proxy. In production, Nginx serves the compiled assets and terminates TLS.
+
+## Assignment walkthrough
+
+1. **Live scoring and replay.** Open the dashboard anonymously. Watch legal balls, extras, strike changes and live figures. Go offline for several deliveries and reconnect. Compare the restored feed with [REST replay](#match-api). The public ID stays `demo` and sequence numbers continue across games and restarts.
+2. **Accounts and predictions.** [Sign up](#authentication), predict the next unstarted over and observe the first attempt lock it. Six legal balls settle picks using all team runs. A second browser sees the [live ranking](#over-predictions-and-leaderboard) update. A fan cannot use the simulator control.
+3. **Moderation and commentary.** With Gemini configured, send a friendly message and verify it appears in a second tab. Abusive submissions are blocked. Watch individual [commentary](#ball-commentary) lines change from Fallback to AI without changing delivery order.
+4. **Grounded Q&A.** Ask for wickets and dot balls in the previous over. Check the answer's match, innings and ball number against the feed. Try an ambiguous name or a request for a real-world statistic. The model selects a query and the server calculates the answer. See [Ask the Match](#ask-the-match) and [quota requirements](#gemini-budgets-and-coverage).
+
+## API at a glance
+
+All paths below use the browser origin. Replace `{id}` with `demo`. Protected requests use an Authorization Bearer JWT. Tokens stay in browser memory, so refresh requires a new login.
+
+| Interface | Access | Contract |
+| --- | --- | --- |
+| GET /api/health | Public | `{"status":"ok"}` |
+| POST /api/auth/signup and POST /api/auth/login | Public | Email and password, plus name for signup. Returns token and user |
+| GET /api/matches | Public | Current scoreboard, cycle and sequence |
+| GET /api/matches/{id}/balls?since=42 | Public | `{"balls":[...]}` in ascending order, exclusive cursor |
+| [WSS /ws?matchId=demo&since=42](#live-websocket-api) | Public | Read-only ball stream with replay and independent updates |
+| GET /api/matches/{id}/predictions | Public | Windows plus personal picks when signed in |
+| POST /api/matches/{id}/predictions | Signed in | innings, over, bucket and optional matchCycleId |
+| GET /api/matches/{id}/leaderboard | Public | Cumulative version and entries |
+| GET /api/matches/{id}/chat | Public | Bounded message history |
+| POST /api/matches/{id}/chat | Signed in | text. Moderated message, 422 on abuse or 429 on excess attempts |
+| POST /api/matches/{id}/ask | Signed in | question → `{"answer":"..."}` |
+| POST /api/matches/{id}/simulate | Admin | One committed delivery |
 
 ## Prerequisites
 
@@ -189,7 +233,7 @@ Example HTTP 200 response
 
 A pick is final. The first attempt locks the over, even a wide or no-ball. After six legal balls the persisted team total including extras determines the bucket. An exact match earns 10 points, an adjacent bucket earns 3, and opposite extremes earn 0. A settled pick has status `SETTLED`, actualBucket and settledAt. At innings end, an incomplete over and all unplayed overs become `VOID` with zero points, null actualBucket and a settlement timestamp. A completed final over still scores.
 
-**GET /api/matches/{id}/leaderboard** is public. It aggregates settled picks across all cycles of this public match. Ranks start at 1 in descending points, then descending correct count, then ascending internal user UUID. The UUID stays private. A Bearer token marks the caller's entry with `mine`. An empty board has `entries: []`. Display names are public.
+**GET /api/matches/{id}/leaderboard** is public. It reads cumulative totals updated atomically for settled picks across all cycles of this public match. Ranks start at 1 in descending points, then descending correct count, then ascending internal user UUID. The UUID stays private. A Bearer token marks the caller's entry with `mine`. An empty board has `entries: []`. Display names are public.
 
 ```json
 {"version":1,"entries":[{"rank":1,"name":"Cricket Fan","points":10,"settled":1,"correct":1,"mine":false}]}
@@ -324,6 +368,21 @@ Start PostgreSQL and Spring Boot with the default simulator interval. From the r
 ```bash
 node tests/load/realtime.mjs http://127.0.0.1:8080
 ```
+
+### Production stack results
+
+The [production test procedure](docs/PRODUCTION.md#disposable-production-checks) exercises the Nginx TLS endpoint, Spring Boot runtime container and persistent PostgreSQL 17 on one host. Both runs measured 50 simultaneous WSS clients over 20 deliveries each. The local Docker builder ran out of storage with the VFS driver. These runtime images used the host-verified Maven JAR and Vite output as the build stage inputs. The production CI job builds both Dockerfiles from source.
+
+| Workload | Ball sequences | Receipts | p50 | p95 | p99 | Max | Above 1 s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| No Gemini key, factual commentary | 58–77 | 1,000 | 59 ms | 160 ms | 200 ms | 206 ms | 0 |
+| Delayed Gemini test double, Q&A, chat and settlements | 104–123 | 1,000 | 41 ms | 123 ms | 133 ms | 133 ms | 0 |
+
+All 50 clients reconnected in each run, replaying 150 missing receipts per run with zero gaps or duplicates. In the second run a test-only Spring fixture mounted outside the image supplied a loopback HTTP provider with 3.1-second commentary delays. All viewers received every measured commentary upgrade plus chat and leaderboard updates. These are individual local observations. Neither run measures public network latency or live Gemini quality.
+
+The production smoke check verified retained predictions and sequence progress across backend replacement. Chromium checks covered keyboard signup, dialog focus, offline recovery and layouts at 320, 390, 875 and 1360 pixels. axe-core 4.14.1 found no violations in the final anonymous, login, signup and signed-in views tested. Automated checks cannot certify full accessibility.
+
+### Load test details and earlier baselines
 
 The script opens 50 clients, reads the committed head after all upgrades and measures the next 20 deliveries. Latency is Node receipt time minus the persisted ball timestamp, which PostgreSQL supplies before the scoring commit. Keep clocks synchronized. Percentiles use nearest rank. The script then disconnects everyone for at least three deliveries, resumes each cursor and checks replay through a new live delivery. Sequence errors, unexpected disconnects, timeout or any live latency above 1,000 ms fail the run.
 
