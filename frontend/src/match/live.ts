@@ -1,3 +1,4 @@
+import { useChat, type ChatMessage } from '../chat/useChat'
 import { useEffect, useState } from 'react'
 
 type Batter = { id: number; name: string; runs: number; balls: number; fours: number; sixes: number }
@@ -57,6 +58,8 @@ function socketUrl(cursor: number) {
 
 export function useLiveMatch() {
   const [state, setState] = useState(initial)
+  const chat = useChat(state.connection === 'Live')
+  const mergeChat = chat.merge
   const [boardVersion, setBoardVersion] = useState(0)
   useEffect(() => {
     let match: Match | null = null
@@ -112,7 +115,11 @@ export function useLiveMatch() {
       ws.onmessage = event => {
         if (socket !== ws || !match) return
         try {
-          const ball: Ball | { type: 'leaderboard'; matchId: string; version: number } = JSON.parse(event.data)
+          const ball: Ball | ChatMessage | { type: 'leaderboard'; matchId: string; version: number } = JSON.parse(event.data)
+          if (ball.type === 'chat') {
+            mergeChat([ball])
+            return
+          }
           if (ball.type === 'leaderboard') {
             if (ball.matchId === match.id && Number.isSafeInteger(ball.version)) {
               setBoardVersion(previous => Math.max(previous, ball.version))
@@ -184,6 +191,6 @@ export function useLiveMatch() {
       window.removeEventListener('online', connect)
       cancel()
     }
-  }, [])
-  return { ...state, boardVersion }
+  }, [mergeChat])
+  return { ...state, boardVersion, chat }
 }

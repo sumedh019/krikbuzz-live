@@ -1,3 +1,4 @@
+import { ChatPanel } from '../chat/ChatPanel'
 import { FanPanels } from '../prediction/FanPanels'
 import type { Session } from '../auth/api'
 import { Flag } from './Flag'
@@ -100,7 +101,7 @@ function Feed({ balls }: { balls: Ball[] }) {
 }
 
 export function Dashboard({ session, signIn }: { session: Session | null; signIn: () => void }) {
-  const { match, balls, loading, connection, boardVersion } = useLiveMatch()
+  const { match, balls, loading, connection, boardVersion, chat } = useLiveMatch()
   if (loading) return <p className="message" role="status">Connecting to match…</p>
   const error = connection === 'Offline' || connection === 'Reconnecting'
   const warning = error && <p className="notice" role="alert">
@@ -123,6 +124,7 @@ export function Dashboard({ session, signIn }: { session: Session | null; signIn
       {warning}
       <div className="board-grid">
         <ScorePanel match={match} balls={current} />
+        <ChatPanel key={session?.user.id ?? 'viewer'} chat={chat} token={session?.token} live={connection === 'Live'} signIn={signIn} />
         <FanPanels key={session?.user.id ?? 'public'} token={session?.token} signIn={signIn}
           cycle={match.matchCycleId} innings={match.scoreboard.innings}
           live={connection === 'Live'} revision={boardVersion}

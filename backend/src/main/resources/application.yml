@@ -23,3 +23,8 @@ simulation:
 
 websocket:
   allowed-origins: ${WS_ALLOWED_ORIGINS:}
+
+gemini:
+  api-key: ${GEMINI_API_KEY:}
+  model: ${GEMINI_MODEL:gemini-2.5-flash}
+  timeout-ms: ${GEMINI_TIMEOUT_MS:5000}

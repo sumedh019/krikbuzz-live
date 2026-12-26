@@ -1,0 +1,19 @@
+.chat { display: flex; flex-direction: column; padding: 20px 22px; min-width: 0; font-size: 14px; }
+@media (min-width: 851px) {
+  .board-grid .chat { grid-area: 2 / 2; }
+}
+.chat .fan-heading { margin-bottom: 8px; }
+.chat-log { height: 198px; flex: 1 0 198px; overflow-y: auto; overscroll-behavior: contain; }
+.chat-log > p { color: #51695f; text-align: center; padding: 36px 0; }
+.chat article { padding: 9px 6px 9px 0; border-top: 1px solid #edf1ed; overflow-wrap: anywhere; }
+.chat article header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.chat article b { color: #136348; font-size: 13px; }
+.chat time { font-size: 12px; color: #52685f; flex: none; }
+.chat article p { margin-top: 2px; white-space: pre-wrap; }
+.chat-compose { display: flex; gap: 8px; margin-top: 12px; }
+.chat-compose input { min-width: 0; flex: 1; padding: 10px 12px; font-size: 16px; border: 1px solid #b6cfc4; border-radius: 12px; }
+.chat-compose button, .join-chat { background: #104b39; border-radius: 12px; padding: 11px 18px; color: white; font-weight: bold; }
+.chat-compose button:disabled { background: #dde8e0; color: #445e53; }
+.chat small { display: block; margin-top: 7px; color: #52685f; font-size: 12px; }
+.join-chat { margin-top: 12px; }
+@media (max-width: 600px) { .chat { padding: 16px; } }
