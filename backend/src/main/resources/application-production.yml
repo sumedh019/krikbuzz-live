@@ -1,0 +1,30 @@
+spring:
+  application.name: krikbuzz-live
+  main.banner-mode: off
+  datasource:
+    hikari:
+      maximum-pool-size: 12
+      minimum-idle: 2
+      connection-timeout: 3000
+      data-source-properties:
+        connectTimeout: 5
+        socketTimeout: 30
+        tcpKeepAlive: true
+  lifecycle.timeout-per-shutdown-phase: 15s
+server:
+  shutdown: graceful
+  # Only the private ingress can reach this port. It overwrites forwarded headers.
+  forward-headers-strategy: framework
+  tomcat:
+    threads.max: 80
+    max-connections: 512
+    connection-timeout: 10s
+    max-parameter-count: 16
+  error:
+    include-message: never
+    include-stacktrace: never
+logging:
+  structured.format.console: ecs
+  level:
+    org.hibernate.orm.jdbc.bind: OFF
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: OFF

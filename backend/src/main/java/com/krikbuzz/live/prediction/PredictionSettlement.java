@@ -31,10 +31,17 @@ public class PredictionSettlement {
             String actual = bucket(totals.getFirst());
             // With three ordered buckets every distinct pair involving the middle is adjacent.
             int settled = db.update("""
-                    UPDATE krikbuzz.predictions SET status='SETTLED', settled_at=clock_timestamp(),
+                    WITH scored AS (
+                      UPDATE krikbuzz.predictions SET status='SETTLED', settled_at=clock_timestamp(),
                       actual_bucket=?, points=CASE WHEN bucket=? THEN 10
                           WHEN bucket='6-10' OR ?='6-10' THEN 3 ELSE 0 END
-                    WHERE match_id=? AND cycle_id=? AND innings=? AND over_number=? AND status='PENDING'
+                      WHERE match_id=? AND cycle_id=? AND innings=? AND over_number=? AND status='PENDING'
+                      RETURNING match_id, user_id, points, (bucket=actual_bucket)::int AS correct
+                    )
+                    INSERT INTO krikbuzz.standings AS s (match_id, user_id, points, settled, correct)
+                    SELECT match_id, user_id, points, 1, correct FROM scored
+                    ON CONFLICT (match_id, user_id) DO UPDATE SET
+                      points=s.points+excluded.points, settled=s.settled+1, correct=s.correct+excluded.correct
                     """, actual, actual, actual, ball.matchId(), ball.matchCycleId(), ball.innings(), ball.over());
             if (settled > 0) {
                 db.update("""

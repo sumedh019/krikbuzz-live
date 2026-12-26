@@ -1,0 +1,5 @@
+**
+!.mvn/wrapper/maven-wrapper.properties
+!pom.xml
+!mvnw
+!src/main/**

@@ -42,7 +42,7 @@ class FlywayMigrationTest {
                             """, String.class)).containsExactly("public");
                     assertThat(db.queryForList("""
                             SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                            """, String.class)).startsWith("1", "2", "3", "4", "5", "6");
+                            """, String.class)).startsWith("1", "2", "3", "4", "5", "6", "7", "8");
                     check.accept(db);
                 });
     }
@@ -68,6 +68,26 @@ class FlywayMigrationTest {
         boot(db -> assertThat(db.queryForObject("""
                 SELECT body FROM krikbuzz.chat_messages WHERE match_id='demo' AND id=1
                 """, String.class)).isEqualTo("Great catch!"));
+    }
+
+    @Test
+    void upgradeBackfillsOnlySettledPicksAndRestartDoesNotDoubleCount() {
+        var source = new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword());
+        Flyway.configure().dataSource(source).defaultSchema("public").target("7").load().migrate();
+        var legacy = new JdbcTemplate(source);
+        UUID fan = createFan(legacy);
+        legacy.update("""
+                INSERT INTO krikbuzz.predictions(user_id,match_id,cycle_id,innings,over_number,bucket,
+                                                 actual_bucket,status,points,settled_at)
+                VALUES (?,'demo',1,1,1,'6-10','6-10','SETTLED',10,now()),
+                       (?,'demo',2,1,1,'6-10','11+','SETTLED',3,now()),
+                       (?,'demo',2,1,2,'6-10',NULL,'VOID',0,now()),
+                       (?,'demo',2,2,1,'6-10',NULL,'PENDING',0,NULL)
+                """, fan, fan, fan, fan);
+        for (int i = 0; i < 2; i++) {
+            boot(db -> assertThat(db.queryForMap("SELECT * FROM krikbuzz.standings WHERE user_id=?", fan))
+                    .containsEntry("points", 13L).containsEntry("settled", 2L).containsEntry("correct", 1L));
+        }
     }
 
     @Test

@@ -52,3 +52,33 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  production:
+    name: Production HTTPS and WSS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: compose.production.yaml
+      COMPOSE_PROJECT_NAME: kb8test
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Generate isolated test credentials and a local certificate
+        run: |
+          sh tests/production/local-env.sh "$RUNNER_TEMP/kb8"
+          echo "COMPOSE_ENV_FILES=$RUNNER_TEMP/kb8/.env" >> "$GITHUB_ENV"
+          echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/kb8/fullchain.pem" >> "$GITHUB_ENV"
+      - name: Build from source and wait for readiness
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build --wait --wait-timeout 180
+      - name: Check API contracts, TLS, upgrades and persistent restart
+        run: node --env-file="$COMPOSE_ENV_FILES" tests/production/smoke.mjs
+      - name: Check 50 live viewers and reconnect
+        run: node tests/load/realtime.mjs https://127.0.0.1:18443
+      - if: always() && env.COMPOSE_ENV_FILES != ''
+        run: docker compose down --volumes

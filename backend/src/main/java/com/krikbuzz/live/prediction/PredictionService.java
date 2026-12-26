@@ -69,15 +69,11 @@ class PredictionService {
         long version = db.query("SELECT leaderboard_version FROM krikbuzz.matches WHERE id=?",
                 (row, n) -> row.getLong(1), id).stream().findFirst().orElseThrow(MatchNotFoundException::new);
         var entries = db.query("""
-                WITH standings AS (
-                    SELECT user_id, sum(points) AS points, count(*) AS settled,
-                           count(*) FILTER (WHERE bucket=actual_bucket) AS correct
-                    FROM krikbuzz.predictions WHERE match_id=? AND status='SETTLED' GROUP BY user_id
-                )
                 SELECT row_number() OVER (ORDER BY points DESC, correct DESC, user_id) AS rank,
                        u.name, points, settled, correct, coalesce(user_id=?::uuid, false) AS mine
-                FROM standings JOIN krikbuzz.users u ON u.id=user_id ORDER BY rank
-                """, DataClassRowMapper.newInstance(Entry.class), id, user);
+                FROM krikbuzz.standings JOIN krikbuzz.users u ON u.id=user_id
+                WHERE match_id=? ORDER BY points DESC, correct DESC, user_id
+                """, DataClassRowMapper.newInstance(Entry.class), user, id);
         return new Board(version, entries);
     }
 }
