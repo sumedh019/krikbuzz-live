@@ -109,3 +109,18 @@
 @media (min-width: 370px) and (max-width: 600px) {
   .compact-health { display: inline; margin-left: 5px; font-size: 12px; }
 }
+
+.ask { padding: 20px 22px; font-size: 14px; }
+.ask .fan-heading { flex-wrap: wrap; margin-bottom: 8px; }
+.ask > p { color: #50695f; }
+.suggestions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.suggestions button { background: #f3f8f4; border: 1px solid #d1e1d8; border-radius: 18px;
+  color: #15523e; padding: 8px 10px; font-size: 13px; font-weight: 600; }
+.suggestions button:hover { background: #e1f4de; }
+.reply { margin-top: 12px; padding: 12px; border-radius: 10px; background: #edf6ef; }
+.reply.refusal, .reply.unavailable { background: #fff4d9; color: #694411; }
+.feed .call { font-weight: 400; margin-top: 5px; overflow-wrap: anywhere; }
+.call b { display: inline-block; font-size: 11px; background: #edf1ee; color: #47574d;
+  border-radius: 5px; margin-right: 6px; padding: 2px 5px; vertical-align: 1px; }
+.call .ai { background: #d7f1df; color: #0b6041; }
+@media (max-width: 600px) { .ask { padding: 16px; } }

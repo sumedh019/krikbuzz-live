@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 6 adds moderated fan chat to the simulated T20, native WebSocket feed, over predictions and live rankings. Commentary and match Q&A are planned in the [roadmap](docs/ROADMAP.md).
+Krikbuzz Live is an AI-powered real-time cricket match centre in development. Phase 7 adds grounded commentary and Ask the Match to the simulated T20, native WebSocket feed, moderated fan chat, over predictions and live rankings.
 
 ## Prerequisites
 
@@ -151,7 +151,7 @@ Player names in the scoreboard describe the next attempt during play. A complete
 }
 ```
 
-**GET /api/matches/{id}/balls?since=seq** is public. Its sole response field is `balls`, an ascending array of the exact events above with seq strictly greater than the cursor, including previous cycles. The default cursor is zero. An up-to-date or ahead-of-stream cursor returns `{"balls":[]}`. Invalid, negative, empty or overflowing cursors return 400. Unknown match IDs return 404 for replay and authorized simulation. A full replay can be large. Save the last applied seq and resume from it.
+**GET /api/matches/{id}/balls?since=seq** is public. Its sole response field is `balls`, an ascending array of the events above with optional [commentary](#ball-commentary) with seq strictly greater than the cursor, including previous cycles. The default cursor is zero. An up-to-date or ahead-of-stream cursor returns `{"balls":[]}`. Invalid, negative, empty or overflowing cursors return 400. Unknown match IDs return 404 for replay and authorized simulation. A full replay can be large. Save the last applied seq and resume from it.
 
 The event's over (1–20) and ball (1–6) identify the next legal slot **before** the attempt. The feed displays over minus one followed by the ball number. Wides and no-balls reuse the slot, each with a distinct seq. Event runs are off the bat, extras are additional and the scoreboard includes both. Event freeHit describes the current delivery and scoreboard.freeHit describes the next. See [cricket rules and consistency](docs/ARCHITECTURE.md#scoring-and-state) for the outcome catalogue and limitations.
 
@@ -199,13 +199,13 @@ Invalid input returns 400, missing required authentication or invalid tokens ret
 
 ### Fan chat and Gemini configuration
 
-Viewing the match and chat history, signing in, predicting and following rankings work without AI credentials. To enable posting, configure the Spring Boot environment before starting the backend. The existing Bash and PowerShell setup loads these values from a private `.env` file.
+Viewing the match and chat history, signing in, predicting and following rankings work without AI credentials. To enable moderation, commentary and Q&A, configure the Spring Boot environment before starting the backend. The existing Bash and PowerShell setup loads these values from a private `.env` file.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | GEMINI_API_KEY | empty | Backend-only Gemini API key. Create one in Google AI Studio for a project with API access. |
-| GEMINI_MODEL | gemini-2.5-flash | Model ID available to your project that supports structured JSON output. Omit the models/ prefix. |
-| GEMINI_TIMEOUT_MS | 5000 | Total request deadline in milliseconds, from 100 to 15000. |
+| GEMINI_MODEL | gemini-3.5-flash-lite | Model ID available to your project that supports structured JSON output. Omit the models/ prefix. |
+| GEMINI_TIMEOUT_MS | 10000 | Total request deadline in milliseconds, from 100 to 15000. |
 
 Keep the key out of Vite, URLs, git and logs. Restart Spring Boot after changing settings. Each admitted, valid submission sends the trimmed text to Google's Gemini API for moderation. Provider quotas, processing terms and charges may apply. Send only public content. The dashboard discloses moderation and displays the account's public name on accepted messages.
 
@@ -236,6 +236,59 @@ curl -fsS "$chat?after=42&limit=20"
 | 503 | Missing key, provider error, timeout, unavailable capacity or invalid verdict. No message is saved. |
 
 The server counts attempts before parsing or moderation. Rejected messages never enter chat history. An unavailable provider has no permissive fallback. The browser preserves drafts on error. Check chat before manually retrying an uncertain network result, since each new POST is a new submission.
+
+### Ball commentary
+
+Every new delivery has a factual **Fallback** line immediately, including during a provider delay. The backend asks Gemini to compose a single line from phrases derived exclusively from that delivery. Only a verified composition earns the **AI** label. The vocabulary is deliberately narrow. No inferred placement, technique, crowd reaction, external records or invented statistics are allowed.
+
+REST ball history adds a nested field, for example `"commentary":{"source":"FALLBACK","text":"Four"}`. Historical deliveries from before V7 retain their original representation and the browser derives a fallback from their outcome. A separate WebSocket message updates the matching row by match and sequence.
+
+```json
+{"type":"commentary","matchId":"demo","seq":1,"source":"AI","text":"Four for Aarav Sen! India 4/0"}
+```
+
+A commentary sequence identifies an existing delivery. **Only a ball advances the replay cursor.** Lines can finish out of order. Reconnection refreshes AI lines for the newest 24 deliveries after ball replay. Use REST for older lines. Overlap is safe.
+
+### Ask the Match
+
+Sign in, then use a suggestion or enter a short English question. The authenticated endpoint accepts a single-line question of 1–200 UTF-16 units. It returns one answer field. The example below assumes the first delivery went for four.
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8080/api/matches/demo/ask \
+  -H "Authorization: Bearer $FAN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"question":"Who is the top scorer?"}'
+```
+
+```json
+{"answer":"Match 1 · Innings 1 · Ball #1 — Top scoring: Aarav Sen (4 off 1)."}
+```
+
+| Topic | Example |
+| --- | --- |
+| Score and top scorers including ties | What is the score? / Who has scored the most runs? |
+| Wickets and bowlers | How many wickets have fallen? |
+| Rates | What is the run rate? / What is the required run rate? |
+| Boundaries | How many fours and sixes? |
+| Latest completed over in this innings | How many runs were scored in the previous over? |
+| Chase or result | What is the target? / Who won? / Who won the last match? |
+
+Questions refer to the current innings at request time, except an explicit previous match result. The server includes match and innings context even if another delivery arrives during classification. Ball # is the persistent sequence. Unknown statistics return an unavailable answer. Unsupported wording, external statistics, future outcomes and instructions receive a refusal, for example `{"answer":"I can only answer supported questions about this simulated match."}`. Both return HTTP 200. This is a limited English question grammar. Rephrase using a suggestion if a supported topic is refused.
+
+Invalid input returns 400, missing authentication 401 and unknown match 404. A PostgreSQL limit permits one valid request per account every three seconds, returning 429 with Retry-After on contention. Missing credentials, capacity, quota, invalid model output and provider timeouts return 503. No guessed or unlabeled substitute answer is returned.
+
+### Gemini budgets and coverage
+
+The default adapter uses [generateContent](https://ai.google.dev/api/generate-content) with a separate system instruction and schema-constrained JSON. Set the backend key, model and deadline above, then restart the backend. An existing .env overrides defaults, so update GEMINI_MODEL and GEMINI_TIMEOUT_MS there too. Never enter credentials in a question. Only supported question text goes to the model, without account details. Commentary receives only derived delivery facts.
+
+| Feature | Requests per calendar minute | Requests per UTC day |
+| --- | --- | --- |
+| Commentary | GEMINI_COMMENTARY_RPM=30 | GEMINI_COMMENTARY_DAILY=100 |
+| Q&A | GEMINI_ASK_RPM=10 | GEMINI_ASK_DAILY=100 |
+| Chat moderation | GEMINI_CHAT_RPM=30 | GEMINI_CHAT_DAILY=500 |
+
+These conservative application ceilings reserve independent capacity. Zero closes a feature's AI budget. Set their sum below the project's actual [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits), accounting for other consumers, token limits and different reset times. A provider 429 pauses calls on that instance for Retry-After seconds or 60 seconds by default. Quota pressure never slows or pauses simulation.
+
+At 2.5 seconds per ball, full coverage needs about **24 calls per minute and 34,560 per day** plus manual deliveries, restarts and other features. The default commentary budget allows at most 100 attempts per UTC day (about four minutes of uninterrupted play). Every subsequent ball still has a factual line. For continuous AI attempts, provision sufficient project quota and set GEMINI_COMMENTARY_DAILY to at least 34560 with headroom. Every-ball AI output is conditional on quota, availability, deadlines and validation. Estimate cost by multiplying daily calls by average billed input and output tokens and applying the [model's current token prices](https://ai.google.dev/gemini-api/docs/pricing). Include thinking tokens where billed. Do not assume free-tier coverage.
 
 ### Live WebSocket API
 
@@ -276,6 +329,8 @@ node tests/load/realtime.mjs http://127.0.0.1:8080 --expect-leaderboard
 
 For a chat regression, use `node tests/load/realtime.mjs http://127.0.0.1:8080 --expect-chat`. After the script prints the measurement range, send an accepted message from another signed-in client. The flag requires each of the 50 viewers to receive chat, checks independent IDs and keeps all ball latency and reconnect assertions.
 
+For a Phase 7 test add `--expect-commentary` to require verified AI frames at every viewer for all 20 measured deliveries. Use an isolated test database and sufficient budget. The flag validates commentary against existing ball cursors. With no provider, omit this flag to exercise the fallback path. The automated backend tests use deterministic mocks and need no cloud credentials.
+
 In a local Phase 4 run with the packaged Spring Boot JAR, Docker PostgreSQL and Node 24 on one host, all 50 clients received sequences 159–178. All 50 then replayed 179–181 (150 receipts) and received live sequence 182. No gaps or duplicates were detected.
 
 | Live receipts | p50 | p95 | p99 | Maximum | Over 1 second |
@@ -290,6 +345,8 @@ Phase 5 repeated this test on a single host with real settlements. Both runs del
 | 35–54 | 50 ms | 106 ms | 145 ms | 145 ms | 0 |
 
 Phase 6 ran with PostgreSQL, a deterministic test provider and active browser chat. All 50 viewers received chat and every ball from 5 through 24. Across 1,000 live receipts, p50 was 41 ms, p95 was 102 ms, p99 was 116 ms and the maximum was 117 ms. None exceeded one second. All 50 reconnected, replayed 25–27 (150 receipts) and resumed at 28 without missing or duplicate deliveries.
+
+Phase 7 ran the same test with `--expect-commentary --expect-chat`, PostgreSQL 17, active browser chat and Q&A. A loopback HTTP test double returned Gemini-shaped JSON with a 3.1-second commentary delay, exceeding the 2.5-second ball interval. All 50 clients received sequences 5–24, all 20 corresponding commentary updates and chat. For 1,000 live receipts, p50 was 35 ms, p95 was 190 ms, p99 was 292 ms and the maximum was 297 ms. None exceeded one second. All clients reconnected, replayed 150 missed receipts and resumed live at sequence 29 with no gaps or duplicates. This measures application behavior under a simulated provider workload. Genuine Gemini generation quality and throughput remain unverified here.
 
 These measurements apply only to local runs. Public network latency and multi-instance performance remain unverified.
 

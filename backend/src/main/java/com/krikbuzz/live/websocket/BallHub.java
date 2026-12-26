@@ -2,6 +2,7 @@ package com.krikbuzz.live.websocket;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.krikbuzz.live.ai.Commentary;
 import com.krikbuzz.live.chat.ChatLog;
 import com.krikbuzz.live.match.BallEvent;
 import com.krikbuzz.live.match.DeliveryLog;
@@ -74,6 +75,14 @@ class BallHub extends AbstractWebSocketHandler {
         fanout.shutdownNow();
         rooms.values().forEach(room -> room.clients.forEach(client -> client.stop(CloseStatus.GOING_AWAY)));
         writers.shutdownNow();
+    }
+
+    @EventListener
+    void onCommentary(Commentary line) throws JsonProcessingException {
+        Room room = rooms.get(line.matchId());
+        if (room == null) return;
+        var frame = new DeliveryLog.Frame(line.seq(), json.writeValueAsString(line));
+        for (Subscriber client : room.clients) client.offerCommentary(frame);
     }
 
     @EventListener

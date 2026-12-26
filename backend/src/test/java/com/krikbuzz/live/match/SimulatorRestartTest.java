@@ -1,6 +1,7 @@
 package com.krikbuzz.live.match;
 
 import com.krikbuzz.live.KrikbuzzLiveApplication;
+import com.krikbuzz.live.ai.CommentaryWorker;
 import com.krikbuzz.live.websocket.Viewer;
 import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,10 @@ class SimulatorRestartTest {
                     SELECT status FROM krikbuzz.predictions
                     WHERE user_id=? AND match_id='demo' AND cycle_id=1 AND innings=2 AND over_number=1
                     """, String.class, fan)).isEqualTo("PENDING");
+            second.getBean(CommentaryWorker.class).processOne();
+            assertThat(second.getBean(JdbcTemplate.class).queryForObject("""
+                    SELECT source FROM krikbuzz.commentary WHERE seq=1 AND attempts=1 AND available_at IS NULL
+                    """, String.class)).isEqualTo("FALLBACK");
             var service = second.getBean(MatchService.class);
             var before = service.matches().getFirst();
             assertThat(before.seq()).isGreaterThanOrEqualTo(4L);

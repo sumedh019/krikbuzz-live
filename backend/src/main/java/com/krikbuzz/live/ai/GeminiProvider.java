@@ -33,6 +33,7 @@ final class GeminiProvider implements AiProvider {
     private final String model;
     private final int timeout;
     private final URI base;
+    private volatile long retryAt;
 
     @Autowired
     GeminiProvider(@Value("${gemini.api-key}") String key, @Value("${gemini.model}") String model,
@@ -48,15 +49,20 @@ final class GeminiProvider implements AiProvider {
     }
 
     @Override
+    public boolean unavailable() {
+        return key.isBlank() || !model.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+                || timeout < 100 || timeout > 15000 || System.currentTimeMillis() < retryAt;
+    }
+
+    @Override
     public JsonNode generateJson(String instructions, String input, Map<String, Object> schema) {
-        if (key.isBlank() || !model.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-                || timeout < 100 || timeout > 15000) throw new Unavailable();
+        if (unavailable()) throw new Unavailable();
         try {
             var body = Map.of(
                     "systemInstruction", Map.of("parts", List.of(Map.of("text", instructions))),
                     "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", input)))),
                     "generationConfig", Map.of("responseMimeType", "application/json",
-                            "responseSchema", schema, "temperature", 0, "maxOutputTokens", 1024));
+                            "responseSchema", schema, "maxOutputTokens", 1024));
             var request = HttpRequest.newBuilder(base.resolve("./" + model + ":generateContent"))
                     .header("x-goog-api-key", key).header("Content-Type", "application/json")
                     .timeout(Duration.ofMillis(timeout))
@@ -68,6 +74,12 @@ final class GeminiProvider implements AiProvider {
                 response = pending.get(timeout, TimeUnit.MILLISECONDS);
             } finally {
                 if (!pending.isDone()) pending.cancel(true);
+            }
+            if (response.statusCode() == 429) {
+                // One upstream project. Respect a shared cooldown even with per-feature reservations.
+                long seconds = response.headers().firstValue("Retry-After")
+                        .filter(value -> value.matches("[0-9]{1,9}")).map(Long::parseLong).orElse(60L);
+                retryAt = System.currentTimeMillis() + Math.max(1, seconds) * 1000;
             }
             if (response.statusCode() != 200 || response.body().length > 65536) throw new Unavailable();
             return parse(JSON.readTree(response.body()));

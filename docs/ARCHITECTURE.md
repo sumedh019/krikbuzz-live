@@ -1,6 +1,6 @@
 # Architecture
 
-## Running in Phase 6
+## Running in Phase 7
 
 The browser requests the React app from Vite on port 5173. Vite proxies relative /api requests and /ws upgrades to Spring Boot on port 8080. This keeps development requests same-origin. A future production host should route /api and WebSocket upgrades on /ws to the application.
 
@@ -16,7 +16,7 @@ V2 creates krikbuzz.users with a UUID primary key, normalized unique email, disp
 2. Signup hashes with BCrypt cost 12. Login checks the stored hash or performs a dummy check for an unknown email. Both credential failures return the same 401. Responses contain an explicit safe profile and a signed token. Sensitive DTO string representations are redacted.
 3. Spring Security and Nimbus sign HS256 tokens with a dedicated environment key. Generate at least 32 random bytes and encode them as Base64. Startup rejects missing, malformed, short or obviously repetitive keys. Use the same key and synchronized clocks across instances. Rotation invalidates existing tokens.
 4. The resource server verifies the signature and checks issuer, audience, UUID subject, issue time, expiry and configured lifetime before loading the current role from PostgreSQL. A deleted user loses access immediately. Each authenticated request incurs an indexed database lookup. The server ignores client-supplied roles.
-5. The filter chain permits public GET health, matches, balls, leaderboard, prediction windows, chat history and /ws as well as POST signup and login. Prediction submission, chat and ask require a verified identity. Simulation requires ADMIN. Other routes are denied by default. Missing or invalid authentication returns 401. Authenticated denials return 403. The matches list, ball history, anonymous WebSocket, prediction, leaderboard, chat and administrator simulation routes are implemented. Other planned routes have test-only handlers.
+5. The filter chain permits public GET health, matches, balls, leaderboard, prediction windows, chat history and /ws as well as POST signup and login. Prediction submission, chat and ask require a verified identity. Simulation requires ADMIN. Other routes are denied by default. Missing or invalid authentication returns 401. Authenticated denials return 403. The matches list, ball history, anonymous WebSocket, prediction, leaderboard, chat, Ask the Match and administrator simulation routes are implemented.
 6. Administrator provisioning runs at startup only when configured. It reuses signup validation and the unique insert. Existing administrators are preserved and a collision with a fan stops startup. Remove bootstrap credentials once the administrator exists.
 
 The application authenticates only through explicitly supplied Bearer headers. Sessions, request caching and form-based login are unused. CSRF protection is disabled for this header-only API. Revisit it before introducing cookie authentication. Require TLS and avoid logging authorization headers and bodies. The browser keeps the token in React state only. A refresh or logout clears that state. There are no refresh tokens or per-token revocation records. Before public exposure, plan login throttling and key rotation procedures.
@@ -117,7 +117,7 @@ V5 adds krikbuzz.predictions and matches.leaderboard_version. Each pick has a UU
 
 The first limit at 100,000 fans is the explicit 128-writer ceiling. Raising it alone would exhaust thread and socket resources. Connection buffers, copy-on-write membership churn, outbound bandwidth and simultaneous database replays would follow. Partition sockets across instances, use nonblocking writes with bounded per-session memory, limit reconnect admission and share recent immutable replay pages before targeting that scale. Limit handshake rates at the edge.
 
-The registry and Spring events are local to one process. A future Redis Pub/Sub channel could relay (matchId, seq) notifications to each instance's room target after commit. Retain periodic database reconciliation because Pub/Sub can lose messages. Share the membership and serialized writer for future commentary frames, with separate ordering and overflow rules so only balls advance the delivery cursor.
+The registry and Spring events are local to one process. A future Redis Pub/Sub channel could relay (matchId, seq) notifications to each instance's room target after commit. Retain periodic database reconciliation because Pub/Sub can lose messages. Commentary also needs cross-instance notifications before running multiple socket hubs.
 
 ### Other limitations
 
@@ -135,6 +135,25 @@ V6 adds three PostgreSQL tables. The chat stream is scoped to the public match I
 
 **Limits.** Chat history currently has no retention policy. Moderation can make classification errors, and blocking requests still occupy a bounded number of HTTP threads. High-volume deployments should also enforce body and admission limits at the edge. Account display names are public and are outside message moderation. Genuine Gemini service availability, quota and quality depend on the configured project.
 
-## Planned AI features
+## Phase 7 commentary
 
-Use separate bounded background work for commentary, keyed by delivery identity. Send only ball data. For Q&A retrieve supported statistics first, refuse unsupported questions and constrain answers to retrieved facts. Test timeouts and provider failures without live API keys.
+The delivery transaction inserts one factual line into krikbuzz.commentary under the delivery's composite key (match_id, seq). This provides a durable job and fallback in one row. A rollback removes both. No Gemini call, future wait or network activity occurs in scoring, prediction settlement, BallDispatcher or socket writers. Repeat dispatches cannot create jobs. REST joins the latest line without changing the persisted ball JSON or the balls array contract. V1–V6 remain unchanged. Flyway history stays in public.
+
+Five recurring workers check for due jobs independently of Spring's simulation scheduler. Each uses one autocommit UPDATE with FOR UPDATE SKIP LOCKED to claim a committed delivery and read its immutable JSON. There is no per-delivery executor queue. The first claim has a 25-second lease, longer than the maximum 15-second provider deadline. An abandoned claim may run once more, with the attempt number fencing late writes. The second claim removes the item from the pending index immediately. If that process also dies, the durable fallback remains. Provider errors, safety blocks, exhausted budgets, invalid compositions and work older than one minute keep the factual line without retries. Historical deliveries predating V7 are never sent for backfill. This limits spend on downtime and keeps historical data intact.
+
+Gemini receives a closed vocabulary from the delivery's names, outcome, team, post-ball totals and overs. It composes a single short line from those facts. The server matches the entire line to an allowed opening, separator and ending. This limits variety but excludes invented shot direction, unsupported actions and fabricated scores. Only an accepted model composition is labeled AI. A fallback uses the recorded outcome alone, including extras and bowled dismissals. Generation order can differ from scoring order.
+
+An autocommitted completion publishes a local commentary event. The existing writer serializes a separate bounded queue of 64 updates, checks the ball queue first and delays each update until its referenced ball has been sent. Overflow requests reconnection. After registration and ball replay, the writer reads recent committed AI lines for the last 24 sequences. Earlier completions are in that snapshot and later completions enter the queue. The browser merges by public match ID and sequence, ignores duplicates, evicted rows and downgrades, and never moves the ball cursor on commentary. REST history and this reconnect snapshot also repair a process failure between commit and notification. The current single-instance event bus does not notify other JVMs.
+
+## Ask the Match
+
+1. Spring Security verifies the Bearer token. The server validates question length and type and atomically updates one krikbuzz.ask_limits row per account. The next eligible time uses the database clock.
+2. MatchFacts reads the current cycle and sequence, active innings, batting and bowling rows, latest completed over including extras and the preceding result in one read-only REPEATABLE READ transaction. The scoring engine supplies the same target, results and rates shown by the scoreboard. Zero legal balls, incomplete chases and absent overs are handled explicitly. The transaction ends before classification.
+3. An anchored English question grammar rejects other text before Gemini. Only a supported, normalized question is sent, with no identity or statistics. Gemini selects a statistic or refuses. Exactly one intent field is accepted and must match the original question's allowed topic. SQL is fixed and parameterized. Model-generated SQL, player names and prose never reach the database or answer. The server renders the snapshot, including ties for highest score. Provider failures return 503 and unavailable facts or unsupported questions receive explicit answers.
+4. The UI retains the answer's original match and sequence when the live score advances. No answer is stored in the database. Signing out clears it.
+
+## Provider isolation and operations
+
+The shared Gemini REST adapter uses a fixed HTTPS endpoint, header credentials, separate system instructions, JSON response schemas and strict parsing. It leaves sampling at the model default. No secret or provider response belongs in logs. Moderation and Q&A have separate non-waiting concurrency caps of eight and four. Five independent slots serve commentary. PostgreSQL upserts into krikbuzz.ai_usage reserve each feature's own calendar minute and UTC day allowance across restarts. Calls that fail still spend a reservation. The project may impose different shared limits, token caps and reset windows. See [configuration and operating costs](../README.md#gemini-budgets-and-coverage). An upstream 429 starts a shared per-process cooldown. Chat fails closed and the simulator continues unchanged.
+
+For a walkthrough, delay the provider for longer than a delivery interval. Watch the score advance with a Fallback badge, then watch the specific earlier line upgrade to AI. Disconnect and resume with the last ball sequence. Compare the feed with REST and ask for the previous over. Compare the answer with the six legal balls and any extras. An external sports question should be refused.

@@ -30,12 +30,21 @@ async function until(predicate, phase) {
 
 function connect(id, since) {
   const ws = new WebSocket(endpoint + '?matchId=demo&since=' + since)
-  const client = { id, ws, cursor: since, received: new Map(), stopping: false }
+  const client = { id, ws, cursor: since, received: new Map(), commentary: new Map(), stopping: false }
   sessions.add(client)
   ws.onmessage = event => {
     const now = Date.now()
     try {
       const ball = JSON.parse(event.data)
+      if (ball.type === 'commentary') {
+        assert.equal(ball.matchId, 'demo')
+        assert.ok(Number.isSafeInteger(ball.seq) && ball.seq > 0 && ball.seq <= client.cursor)
+        assert.ok(['FALLBACK', 'AI'].includes(ball.source) && ball.text.trim())
+        const previous = client.commentary.get(ball.seq)
+        if (previous) assert.deepEqual(previous, ball)
+        client.commentary.set(ball.seq, ball)
+        return
+      }
       if (ball.type === 'chat') {
         assert.equal(ball.matchId, 'demo')
         assert.ok(Number.isSafeInteger(ball.id) && ball.id > 0 && !('seq' in ball))
@@ -84,6 +93,15 @@ try {
   const end = start + deliveries
   console.log('Measuring', count, 'clients, sequences', start + 1, 'through', end)
   await until(() => clients.every(c => c.cursor >= end), 'live delivery')
+  if (process.argv.includes('--expect-commentary')) {
+    await until(() => clients.every(c => {
+      for (let seq = start + 1; seq <= end; seq++) {
+        if (c.commentary.get(seq)?.source !== 'AI') return false
+      }
+      return true
+    }), 'AI commentary for every measured delivery')
+    console.log('Clients receiving all commentary lines:', clients.length)
+  }
   const times = []
   for (const c of clients) {
     for (let seq = start + 1; seq <= end; seq++) {
